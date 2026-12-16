@@ -9,4 +9,32 @@
 .sl-markdown-content table { font-size:.94rem; }
 .sl-markdown-content td { vertical-align:top; }
 .sl-markdown-content :is(h2,h3) { line-height:1.32; }
-@media (max-width: 32rem) { .site-title {font-size:1.02rem;} .site-title img {width:1.5rem;} }
+/* Keep the selected task visible even if it was chosen on another page. */
+starlight-tabs .tablist-wrapper { container-type:inline-size; }
+starlight-tabs > [role=tabpanel]:not(.tablist-wrapper) { padding:.85rem; }
+starlight-tabs > [role=tabpanel] > p:has(+ [data-example], + .expressive-code) { margin-bottom:1rem; }
+starlight-tabs .tablist-wrapper ul[role=tablist] { flex-wrap:wrap; row-gap:.25rem; }
+starlight-tabs .tablist-wrapper li.tab a[role=tab] { padding-inline:.58rem; }
+starlight-tabs .tablist-wrapper li.tab a[role=tab]:focus-visible {
+  outline:2px solid var(--sl-color-text-accent) !important;
+}
+@container (max-width: 41rem) {
+  starlight-tabs .tablist-wrapper ul[role=tablist]:has(li:nth-child(6)) {
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+  }
+  starlight-tabs .tablist-wrapper li.tab a[role=tab] {
+    width:100%; min-height:2.4rem; white-space:normal; text-align:center;
+  }
+}
+@container (max-width: 32rem) {
+  starlight-tabs .tablist-wrapper ul[role=tablist]:has(li:nth-child(even):last-child) {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+}
+@media (max-width: 32rem) {
+  .site-title { font-size:1.02rem; }
+  .site-title img { width:1.5rem; }
+  .sl-markdown-content :is(td, th) { padding-inline:.45rem; }
+}

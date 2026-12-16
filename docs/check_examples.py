@@ -49,13 +49,21 @@ def main():
         raise RuntimeError("The documentation checks require Python assertions")
     check_matrix()
     check_pages()
-    subprocess.run([sys.executable, DOCS / "check_data.py"], check=True)
+    # Finish the independent combinations even if one of them fails, so a
+    # release run reports all broken examples in a single pass.
+    failures = []
+    if subprocess.run([sys.executable, DOCS / "check_data.py"]).returncode:
+        failures.append("data")
     with TemporaryDirectory() as working:
         log = Path(working) / "executed"
         for family, tasks in TASKS.items():
             for task in tasks:
-                subprocess.run([sys.executable, DOCS / "check_models.py", "--family", family, "--task", task],
-                               env={**os.environ, "FIXER_DOCS_COVERAGE": str(log)}, check=True)
+                command = [sys.executable, DOCS / "check_models.py", "--family", family, "--task", task]
+                result = subprocess.run(command, env={**os.environ, "FIXER_DOCS_COVERAGE": str(log)})
+                if result.returncode:
+                    failures.append(f"{family}/{task}")
+        if failures:
+            raise SystemExit(f"Documentation checks failed for {', '.join(failures)}")
         executed = set(log.read_text().splitlines())
         required = {path.stem for path in (EXAMPLES / "models").glob("*.py")}
         if executed != required:

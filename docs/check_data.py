@@ -105,9 +105,14 @@ def run(name):
 
 
 def check_plot(filename, expected_size, publish):
+    def check_size(image, size):
+        # Text trimming gives the overview one extra row on Linux vs macOS.
+        tolerance = 1 if filename == "overview.png" else 0
+        assert image.width == size[0] and abs(image.height - size[1]) <= tolerance, (filename, image.size, size)
+
     with Image.open(filename) as image:
         image.load()
-        assert image.size == expected_size, (filename, image.size, expected_size)
+        check_size(image, expected_size)
         low, high = image.convert("L").getextrema()
         assert high - low > 50, filename
         if publish is None:  # Additional input geometries have no published screenshots.
@@ -117,7 +122,7 @@ def check_plot(filename, expected_size, publish):
         if publish:
             image.save(FIGURES / filename, optimize=True)
         with Image.open(FIGURES / filename) as figure:
-            assert figure.size == image.size, (filename, figure.size, image.size)
+            check_size(figure, image.size)
             figure.verify()
 
 
