@@ -1,0 +1,56 @@
+---
+title: "Transformations and tiling"
+description: "Preserve annotations while cropping, editing classes and augmenting data."
+---
+
+import Example from '../../../components/Example.astro';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Each transformation returns a new [plan](/exploration/inspect/#views-and-plans). Keep the source around so you can compare two strategies without reading it twice.
+
+## Plan a grid
+
+Try changing `overlap` to `0.5`. The plan records the fraction of a tile shared with its neighbor. It doesn't render the crops yet.
+
+<Example name="data/tile" live />
+
+A grid uses fixed-size windows. `negative_tiles="none"` removes background tiles. A numeric value sets the desired background fraction of the full output, including small images that pass through unchanged.
+
+<Tabs syncKey="task">
+  <TabItem label="Detection">
+    Boxes can be clipped at a window edge. Set `min_area_ratio` to control how much of an instance must remain.
+  </TabItem>
+  <TabItem label="Instance segmentation">
+    A cut can disconnect a polygon. For coverage crops, `allow_lossy=False` resamples unsafe cuts. With explicit loss allowed, only the largest representable polygon may survive.
+  </TabItem>
+  <TabItem label="Pose">
+    Inspect keypoint visibility after clipping. Use [pose plots](/plotting/style/) to check the skeleton and visible points.
+  </TabItem>
+  <TabItem label="POLO">
+    The complete circle must fit inside the window. Choose a tile size that can accommodate the largest class diameter.
+  </TabItem>
+</Tabs>
+
+## Cover sparse objects
+
+Choose `mode="coverage"` to draw crops around objects. Control zoom with `scale_range` and balance crowded and sparse regions with `target_appearances_per_object` and `sparse_appearances_per_object`. Equal targets request uniform coverage. A `background_filter` examines the final RGB background candidate. Synthetic padding never counts as source pixels.
+
+Use `allow_lossy="not_focal"` to protect the focal annotation while permitting some loss at the edges. A clipped neighbor still needs its own complete appearance. Review the [coverage parameters](/api/dataset/#tile) and the exported audit before training.
+
+<details>
+<summary>Control background counts, transforms and failed crops</summary>
+
+- `background_ratio` defaults to 10% of all output images in each selected split. A fixed target must be achievable. To vary the policy, supply a mapping for every selected split. Within that mapping, `[0.1, 0.2]` aims for 20% and accepts as little as 10%, while `None` approximates the input fraction.
+- `crop_transforms` applies a fresh transform to the full training image and its labels before selecting each crop. Validation requires `augment_val=True` and can use separate `val_crop_transforms`. Test images stay unaugmented.
+- If a square cannot contain the label, strict coverage can fit the whole source into a padded tile. For unrepresentable geometry, `errors="skip"` resamples coverage crops or omits affected grid windows.
+</details>
+
+## Edit classes and augment
+
+[`rename_classes`](/api/dataset/#rename_classes) preserves IDs and geometry. [`remove_classes`](/api/dataset/#remove_classes) removes labels and compacts the remaining IDs. Use `merge_into` to reassign annotations, `drop_empty_images=True` to discard empty results or `drop_containing_images=True` to exclude even mixed-class images containing the selected class.
+
+This local example keeps each original and adds a copy with a possible horizontal flip and a seeded change in brightness and contrast.
+
+<Example name="data/augment" />
+
+Use simple polygons for augmentation. Resampling a complex mask can introduce self-intersections that fail validation. Leave annotation processors to [`augment`](/api/dataset/#augment). Horizontal flips use `flip_idx` for pose keypoints. Keep the output in RGB `uint8` so it can be written as an image. For transformations sampled each epoch, use [training augmentations](/training/configure/).

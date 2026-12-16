@@ -1,0 +1,47 @@
+---
+title: "Formats and sources"
+description: "Choose an input layout for annotations, semantic masks or individual identities."
+---
+
+import Example from '../../../components/Example.astro';
+import Figure from '../../../components/Figure.astro';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+A task describes the labels. A format describes how those labels are stored. A polygon dataset and a dataset of foreground masks can both represent segmentation while retaining different information.
+
+## Read labels
+
+<Tabs syncKey="task">
+  <TabItem label="Detection">
+    YOLO rows contain a class, center coordinates, width and height. Coordinates are normalized. COCO boxes are measured in pixels. Use `task="detect"`.
+  </TabItem>
+  <TabItem label="Instance segmentation">
+    Each instance has its own polygon or COCO mask. Use `task="segment"` for ambiguous vector input. A polygon row stores alternating x and y values after the class.
+  </TabItem>
+  <TabItem label="Semantic segmentation">
+    Open the exported root or its `reports/dataset-info.json`. Inspect `mask_dirs` and `format == "semantic_masks"`. Each image in `train/images` has a matching single-channel PNG under `train/masks/0`. Background pixels have value `0` and foreground pixels have value `255`. The union discards class and instance identities.
+
+  <Example name="data/masks" />
+  <Figure name="data/masks" alt="Foreground masks over two generated scenes">The mask retains visible foreground, including disconnected regions.</Figure>
+  </TabItem>
+  <TabItem label="Pose">
+    Use `task="pose"`. A YOLO row includes a box and keypoints. The YAML `kpt_shape` specifies the number and dimensionality of those points.
+  </TabItem>
+  <TabItem label="POLO">
+    Use `task="polo"` with `class radius x y` rows. Define a positive class radius in source pixels for every class in the YAML.
+  </TabItem>
+  <TabItem label="Identification">
+    Choose `format="identity_folders"` with a layout template, `"identity_manifest"` for a portable repository or `"trex_npz"` for TRex crops. Unmapped individuals can remain unlabeled. The example reserves one clip for testing.
+
+  <Example name="data/identity" />
+  <Figure name="data/crops" alt="Three individual crops held out for testing">Crops from the held-out clip.</Figure>
+  </TabItem>
+</Tabs>
+
+## Resolve a source
+
+Local folders and archives work with the same [loader](/api/dataset/#open). For a [Roboflow](https://roboflow.com/) export install the `roboflow` extra and pin a version with `roboflow:workspace/project/5`. The loader caches completed downloads. Set `ROBOFLOW_API_KEY` in the environment or Colab Secrets, or use the SDK's existing login.
+
+Use [model sources](/inference/models/) for checkpoint bundles and W&B runs.
+
+For an existing annotated dataset, [`id.from_dataset`](/api/id/from_dataset/) creates crops. Choose explicitly whether classes, annotation identity metadata or a callback determine the identity.

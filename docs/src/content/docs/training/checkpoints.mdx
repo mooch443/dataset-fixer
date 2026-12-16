@@ -1,0 +1,34 @@
+---
+title: "Checkpoints and recovery"
+description: "Choose between starting a new run, resuming training and publishing checkpoints."
+---
+
+A [training session](/api/trainingsession/) snapshots completed checkpoint files. You can train and evaluate inside the same `with` block to keep both phases in one run.
+
+## Choose a starting point
+
+| Goal | Supply to `train` | Required state |
+| --- | --- | --- |
+| Start a new experiment | `weights=` | Compatible model weights |
+| Continue an interrupted run | `resume=` | Model and optimizer state |
+| Run inference | `result.model` | Best available weights |
+
+Use either `weights` or `resume` to start from a checkpoint. Pass a local checkpoint, bundle ZIP or [W&B run reference](/inference/models/). With `weights`, you start a fresh optimizer and can change resolution if the architecture allows it. With `resume`, keep the original resolution and set `epochs` to the desired total, including completed epochs.
+
+## Keep a recoverable copy
+
+[`CheckpointConfig`](/api/checkpointconfig/) controls the publication interval, backup directory and retention policy. Local bundles and filesystem backups retain resumable state. A default W&B upload normally contains optimizer-free best weights. Set `wandb_contents="full"` to keep full recovery state there too. `wandb_upload="best"` separately controls *when* to upload.
+
+When no best checkpoint exists yet, the available recovery state can still be published. Check `result.best_weights`, `result.resumable_checkpoint`, `result.bundle` and `result.wandb_bundle` to see which artifacts were created.
+
+<details>
+<summary>Back up every epoch and upload only improvements</summary>
+
+Set `backup_dir` to persistent storage and keep `every_n_epochs=1`. With `wandb_upload="best"`, a newly selected best triggers an upload immediately. The filesystem backup continues on schedule. Finalization still publishes the evaluation or failure report even if the best weights stay the same.
+</details>
+
+## Recover after a failure
+
+If publication fails, keep the local files and call [`session.finish()`](/api/trainingsession/#finish) again. The session retries publication without retraining. Abrupt runtime loss can only recover already persisted epochs. In Colab, `disconnect="after_safe"` waits for confirmation from every configured persistent destination, then allows 30 seconds by default before disconnecting.
+
+For a native writer with custom filenames, implement [`CheckpointProvider`](/api/checkpointprovider/) to supply completed [`Checkpoints`](/api/checkpoints/).

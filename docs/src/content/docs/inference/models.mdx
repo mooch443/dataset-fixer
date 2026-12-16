@@ -1,0 +1,25 @@
+---
+title: "Loading models"
+description: "Resolve checkpoints, portable bundles and model collections."
+---
+
+After [training](/training/train/), use [`result.model`](/api/trainingresult/#model) to get the selected model. In another process construct [`Model`](/api/model/) from the checkpoint path, bundle or run reference.
+
+| Source | What to provide |
+| --- | --- |
+| Local checkpoint | A `.pt`, `.pth` or `.ckpt` file with architecture metadata |
+| Model bundle | The local bundle ZIP |
+| Trained folder | The folder containing `dataset.json` and `plans.json` |
+| W&B run | `wandb:entity/project/run-id` or the full run URL |
+
+Model metadata determines the adapter. A file extension alone cannot identify RF-DETR. Inspect `model.describe()` and `model.task` before selecting a dataset.
+
+## Input geometry
+
+[`Geometry`](/api/geometry/) relates native tile size, input size and upscale factor. A native tile size is an upper bound. An image may be smaller. Oversized inputs raise by default. With `errors="skip"` inspect the recorded size audit before accepting a result.
+
+Set inference settings such as resolution, confidence, slicing and device on each model. For [SAHI](https://github.com/obss/sahi), select sliced inference and use the `sahi_` options on compatible detector specifications. A model's native training resolution and the size of the source image are different quantities.
+
+## Collections
+
+[`Model.load_many`](/api/model/#load_many) accepts a sequence or named mapping. [`configure`](/api/modelcollection/#configure) can fill missing geometry after model names are resolved. Use `names` for lookup and [`iter_predictions(unload=True)`](/api/modelcollection/#iter_predictions) to release each model before proceeding to the next.

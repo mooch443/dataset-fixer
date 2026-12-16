@@ -1,0 +1,28 @@
+---
+title: "Validation and repair"
+description: "Find bad annotations, duplicates across splits and polygon defects."
+---
+
+import Example from '../../../components/Example.astro';
+
+Open a dataset with `deep=True` to hash image contents and detect byte-identical copies across splits. The example runs on the [camera-trap sample](/loading/open/#sample-data).
+
+<Example name="data/validate" live />
+
+## Investigate a failure
+
+The default `errors="raise"` raises [`DatasetValidationError`](/api/datasetvalidationerror/). Inspect `issues` for the source, line, offending value, expected schema and suggested fix. A box extending past the image boundary is a common sign that pixel coordinates were supplied where normalized values were expected.
+
+When you explicitly choose `errors="skip"`, recoverable failures are omitted in memory. Inspect `warnings` before proceeding. An unusable class schema or a dataset with no valid images still fails. Skips can trigger native rendering, so run this option locally. For derived YOLO datasets the audit is recorded in `reports/dataset-info.json` under `audits.load_validation_audit`.
+
+## Keep duplicates in one split
+
+Set `duplicate_splits=("test", "val", "train")` to prioritize held-out images. Include all three names once. The first split containing a duplicate keeps **all** its copies. The loader excludes copies in other splits from the dataset and future exports while leaving source files untouched. Inspect `warnings` for the affected paths.
+
+This option enables SHA-256 hashing automatically. Adjacent video frames can look almost identical yet have different hashes. Use [grouping](/exploration/split/) to keep those frames together.
+
+## Repair polygons explicitly
+
+Passing [`PolygonRepairConfig(closing_kernel_px=5)`](/api/polygonrepairconfig/) rasterizes polygons with an even-odd fill, closes thin slits and reconstructs exterior rings and holes. Use a positive odd kernel. Leave `polygon_repair=None` to preserve geometry. Inspect the result before [exporting to a format that may lose holes](/exploration/export/).
+
+Repair runs on every polygon. Disconnected components become separate annotations, so check the instance count even if the foreground looks unchanged. Direct semantic-mask export preserves the reconstructed holes.

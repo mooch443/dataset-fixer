@@ -1,0 +1,64 @@
+---
+import { Code } from '@astrojs/starlight/components';
+import release from '../../.generated/release.json';
+
+const snippets = import.meta.glob('/examples/**/*.py', { eager: true, query: '?raw', import: 'default' });
+const { name, live = false } = Astro.props;
+const code = snippets[`/examples/${name}.py`] as string;
+if (!code) throw new Error(`Unknown documentation example: ${name}`);
+---
+<div data-example={name}>
+  {live ?
+    <div class="live" data-runtime={release.runtime} data-packages={release.packages.join(',')}>
+      <div class="tools">
+        <span>Python</span>
+        <button data-copy>Copy</button>
+        <button data-reset>Reset</button>
+        <button data-run disabled>▶ Run</button>
+      </div>
+      <textarea aria-label={`Edit ${name.split('/').pop()} example`} spellcheck="false"
+        rows={code.trimEnd().split('\n').length} set:text={code.trimEnd()}></textarea>
+      <pre aria-live="polite" data-pagefind-ignore hidden></pre>
+      <div class="info">
+        <span>Runs in your browser · ~42 MB first run</span>
+        <a download href="/data/animals.zip">Download dataset ↓</a>
+      </div>
+    </div>
+    : <Code code={code.trimEnd()} lang="python" wrap />
+  }
+</div>
+
+<script>
+  if (document.querySelector('.live')) import('../editor');
+</script>
+
+<style is:global>
+  .live {
+    border: 1px solid var(--sl-color-gray-5); overflow:hidden; border-radius:.6rem;
+    background:var(--fb-code-block-bg-color);
+    --keyword:#e3a8ff; --number:#ffa888; --string:#b8df9c; --name:#91caff;
+  }
+  :root[data-theme=light] .live {
+    --keyword:#7f2eb2; --number:#ae461f; --string:#1e703b; --name:#0452a6;
+  }
+  .live :where(div, pre, textarea, span, button, a) { margin:0; }
+  .live :is(.tools,.info) { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .85rem;
+    background:var(--sl-color-bg-sidebar); padding:.55rem .95rem; font-size:.8rem; color:var(--sl-color-gray-2); }
+  .live .tools span { font-family:var(--sl-font-mono); color:var(--sl-color-text-accent); margin-inline-end:auto; }
+  .live button { cursor:pointer; padding:.2rem 0; font:inherit; font-weight:550; border:0; color:inherit; background:none; }
+  .live button:hover { text-decoration:underline; }
+  .live [data-run] { padding:.28rem .85rem; background:var(--sl-color-text-accent); color:var(--sl-color-black); border-radius:.32rem; }
+  .live [data-run]:disabled { opacity:.5; }
+  .live :is(.cm-editor,textarea), .live .cm-scroller, .live pre {
+    font: .9rem/1.6 var(--sl-font-mono); color:var(--sl-color-white); }
+  .live textarea { background:transparent; width:100%; padding-inline:1rem; border:0; resize:vertical; }
+  .live .cm-editor { padding:.68rem .72rem; }
+  .live .cm-content { caret-color:var(--sl-color-white); }
+  .live .cm-cursor { border-color:var(--sl-color-white); }
+  .live .cm-focused { outline:2px solid var(--sl-color-text-accent); outline-offset:-2px; }
+  .live .info { justify-content:space-between; }
+  .live pre { padding:.9rem 1rem; border-top:1px solid var(--sl-color-gray-5); white-space:pre-wrap;
+    overflow-wrap:anywhere; max-height:21rem; background:var(--sl-color-bg); }
+  .live pre[data-status=error] { color:var(--sl-color-red-high); }
+  .live [hidden] {display:none;}
+</style>

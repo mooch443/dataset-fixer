@@ -1,0 +1,24 @@
+---
+title: "Customizing plots"
+description: "Adjust annotation colors, point markers, zoom and image titles."
+---
+
+import Example from '../../../components/Example.astro';
+import Figure from '../../../components/Figure.astro';
+
+Use [`MarkerStyle`](/api/markerstyle/) with the [camera-trap sample](/loading/open/#sample-data). The seed is the same as the [uncropped preview](/plotting/datasets/) so you can compare the enlarged details.
+
+<Example name="data/customize" />
+
+<Figure name="data/detail" alt="Three zoomed camera-trap animals with high-contrast boxes">The annotation region sets the crop. Context keeps some of the surroundings visible.</Figure>
+
+## Keep labels legible
+
+- `label_fn` receives the image path. Return `None` to suppress the title. Choose `label_mode="wrap"` to allow two lines.
+- `line_width` and `outline_width` control the mark and its contrast against the background.
+- `keypoint_colors` accepts names or zero-based indices. [The synthetic example](/loading/synthetic/) uses different colors for heads and tails. Skeletons follow dataset metadata and omit invisible points.
+- `columns` and `panel_size` set the grid. Use `destination` for PNG, JPEG, PDF or SVG output and `show=False` to suppress notebook display.
+
+Keep the same `MarkerStyle` across dataset and prediction plots. Marker radius is measured in rendered pixels after resizing. With `zoom=True`, `context_fraction` adds space on each side and `minimum_context` sets the smallest crop width and height in source pixels.
+
+[`ModelPresentation`](/api/modelpresentation/) and [`ModelBadge`](/api/modelbadge/) expose the model labels used in comparison figures. Choose `model_identity="both"` for the name and hash when two checkpoints have similar names.

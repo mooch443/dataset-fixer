@@ -1,0 +1,43 @@
+---
+title: "Get started"
+description: "Install dataset-fixer and make a reproducible training and validation split."
+---
+
+import Example from '../../components/Example.astro';
+import Install from '../../components/Install.astro';
+
+**dataset-fixer** is a Python library for preparing computer vision datasets, training models and comparing their predictions. This first example keeps related photographs together when it creates a validation set.
+
+## Install
+
+Use Python 3.11 or newer in a fresh environment. The command matches the source used by this site and requires Git. For browser examples you can skip installation.
+
+<Install />
+
+The base installation includes Ultralytics and nnU-Net. For RF-DETR or individual identification, [choose the matching extra](/training/train/#install-the-backend).
+
+## Open the sample
+
+For local use, [download the photos and labels](/data/animals.zip) and extract them into your working directory. You should see `animals/data.yaml`. The browser has its own temporary copy.
+
+<Example name="data/open" live />
+
+Expect `detect`, three animal classes and one `train` split. Opening validates the labels immediately.
+
+## Plan a split
+
+There are six pairs of photos. Each pair lives in its own folder. The grouping callback assigns the two photos together.
+
+<Example name="data/split" live />
+
+With equal weights you get three pairs per split. Try changing the weights to `0.8` and `0.2`. Can six indivisible pairs give exactly that ratio?
+
+## Save your work
+
+The original images stay where they are. [Export the plan](/exploration/export/) locally to create a training directory. You can also [inspect the labels](/plotting/datasets/) or [train a first model](/training/train/).
+
+## About this project
+
+[Source code](https://github.com/mooch443/dataset-fixer) · [MIT license](https://github.com/mooch443/dataset-fixer/blob/main/LICENSE)
+
+The project was developed with substantial assistance from OpenAI's Codex under human direction and review. Validate the behavior on your own data before relying on it in research.

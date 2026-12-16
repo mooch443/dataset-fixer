@@ -1,0 +1,35 @@
+---
+title: "Opening datasets"
+description: "Read a dataset directory, YAML file, COCO annotation file or archive."
+---
+
+import Example from '../../../components/Example.astro';
+
+Start with [`Dataset.open`](/api/dataset/#open). Point it at a dataset root, YOLO YAML, COCO JSON or a ZIP archive. When the geometry is ambiguous, supply [`task`](/api/task/) explicitly.
+
+<Example name="data/open" live />
+
+## What was loaded?
+
+| Attribute | Meaning |
+| --- | --- |
+| `task` and `format` | Annotation geometry and physical layout |
+| `classes` | Class IDs mapped to names |
+| `splits` | Available splits, normalized to `train`, `val` and `test` |
+| `location` and `data_yaml` | Physical root and the optional YOLO configuration |
+| `image_dirs` and `mask_dirs` | Where to find each split's pixels |
+| `warnings` and `validation_audit` | Diagnostics and counts from [validation](/loading/validation/) |
+
+YOLO inputs use eight readers by default. Set `workers=1` for sequential loading, including in the browser. Both modes decode pixels and check EXIF orientation. Archive extraction and remote sources may populate the local cache.
+
+<details>
+<summary>Opening a relocated YOLO export</summary>
+
+Existing YAML paths take priority. If an old absolute path is missing, the loader looks for a matching local suffix such as `train/images`. It warns when it finds one match and raises on ambiguous matches. Check `image_dirs` before training, especially if the original folder still exists. The loader leaves the YAML unchanged.
+</details>
+
+## Sample data
+
+The [12-image download](/data/animals.zip) uses [SAWIT](https://github.com/dtnguyen0304/sawit), a [camera-trap dataset by Nguyen and colleagues](https://doi.org/10.1007/s11042-023-16673-3). Four images each of frogs, lizards and birds are resized to fit 640 pixels. The normalized bounding boxes are unchanged. The six pairs are tutorial groups, not recorded camera identities.
+
+The download contains the [upstream MIT license](/data/SAWIT-LICENSE.txt) and a `SOURCE.json` with the revision and hashes. The homepage shows a crop of `IMG-Bird-10.jpeg`. For a separate full-resolution selection use [`download_sawit_examples`](/api/public_examples/download_sawit_examples/).

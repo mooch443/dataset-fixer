@@ -1,0 +1,8 @@
+---
+import { Code } from '@astrojs/starlight/components';
+import release from '../../.generated/release.json';
+const { extra = '' } = Astro.props;
+const url = `git+https://github.com/mooch443/dataset-fixer.git@${release.ref}`;
+const target = extra ? `"dataset-fixer[${extra}] @ ${url}"` : url;
+---
+<Code code={`pip install ${target}`} lang="bash" wrap />

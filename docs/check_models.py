@@ -1,0 +1,155 @@
+"""Exercise the published model examples in an isolated CPU workspace."""
+
+import argparse
+from contextlib import chdir
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+
+EXAMPLES = Path(__file__).resolve().parent / "examples" / "models"
+POLO_COMMIT = "b2f995e1d15edcf30b546fd45e8d25d159d633e2"
+TASKS = {
+    "yolo": ("detect", "segment", "semantic_segment", "pose", "polo"),
+    "rfdetr": ("detect", "segment", "pose"),
+    "nnunet": ("semantic_segment",),
+    "id": ("id",),
+}
+
+
+def check(family, task, figures):
+    import torch
+    from PIL import Image
+
+    torch.manual_seed(7)
+    torch.set_num_threads(1)
+    torch.set_num_interop_threads(1)
+    scope = {}
+
+    def run(name):
+        source = EXAMPLES / f"{name}.py"
+        print(f"Running {source.name} for {family}/{task}", flush=True)
+        exec(compile(source.read_text(), str(source), "exec"), scope)
+        if log := os.environ.get("FIXER_DOCS_COVERAGE"):
+            with open(log, "a", encoding="utf-8") as stream:
+                print(name, file=stream)
+
+    run("data")
+    assert scope["task"] == task
+    dataset = scope["dataset"]
+    assert set(dataset.splits) == {"train", "val"}
+    if task == "polo":
+        run("train_polo")
+        assert scope["native"].task == "locate" and scope["native"].trainer.best.is_file()
+    else:
+        run("config")
+        run(f"train_{family}")
+        result = scope["result"]
+        assert result.best_weights.is_file()
+        assert result.resumable_checkpoint.is_file()
+        assert result.bundle.path.is_file() and result.finished
+        run("predict_id" if family == "id" else "predict")
+    predictions = scope["predictions"]
+    assert predictions.task == task and len(predictions) > 0
+    assert predictions.model_kind == ("ultralytics" if family == "yolo" else family)
+    run("plot")
+    if task in ("segment", "semantic_segment"):
+        assert all(record.reference_mask_path for record in scope["preview"])
+    with Image.open("predictions.png") as image:
+        image.load()
+        low, high = image.convert("L").getextrema()
+        assert image.format == "PNG" and low < high
+        # One row at 2x scale. Font metrics affect the model heading and label widths.
+        if task == "id":
+            assert 576 <= image.width <= 760 and 860 <= image.height <= 1050, image.size
+        else:
+            assert 1152 <= image.width <= 1408 and 580 <= image.height <= 690, image.size
+    if task != "polo":
+        run("evaluate")
+        report = scope["report"]
+        assert not report.ranking.empty and report.cohort_verified
+    if task != "id":
+        run("compare")
+        assert len(scope["cached"]) == len(predictions)
+        comparison = scope["comparison"]
+        assert len(comparison.ranking) == 2 and comparison.cohort_verified
+    if task in ("segment", "semantic_segment"):
+        run("calibrate")
+        assert scope["calibration"].recommendations[scope["model"].name] in (0.25, 0.5, 0.75)
+    run("wandb_offline")
+    assert scope["run"].config["task"] == task
+    if figures:
+        figures.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile("predictions.png", figures / f"{family}-{task}.png")
+    print(f"Verified {family}/{task}", flush=True)
+
+
+def check_polo(source, figures):
+    """Keep the original POLO backend separate from the installed Ultralytics."""
+    if source is None:
+        source = Path.cwd() / "POLO"
+        subprocess.run(["git", "init", "--quiet", source], check=True)
+        subprocess.run(["git", "fetch", "--depth=1", "https://github.com/gigumay/POLO.git",
+                        POLO_COMMIT], cwd=source, check=True)
+        subprocess.run(["git", "checkout", "--quiet", "--detach", "FETCH_HEAD"], cwd=source, check=True)
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip()
+    if head != POLO_COMMIT:
+        raise ValueError(f"Expected POLO at {POLO_COMMIT}, found {head}")
+    changes = subprocess.check_output(
+        ["git", "status", "--porcelain", "--", "ultralytics"], cwd=source, text=True
+    )
+    if changes:
+        raise ValueError(f"Expected clean POLO Python sources in {source}")
+
+    # This legacy trainer loads its own freshly created optimizer checkpoint.
+    # The override and the fork are visible only to this clean, single-use process.
+    command = [sys.executable, Path(__file__).resolve(), "--family", "yolo", "--task", "polo", "--polo-worker"]
+    if figures:
+        command.extend(["--figures", figures])
+    subprocess.run(command, env={**os.environ, "PYTHONPATH": str(source),
+                                 "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD": "1"}, check=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--family", choices=TASKS, required=True)
+    parser.add_argument("--task", required=True)
+    parser.add_argument("--figures", type=Path, help="Copy verified prediction plots into this directory")
+    parser.add_argument("--polo-source", type=Path, default=os.environ.get("DATASET_FIXER_POLO_SOURCE"),
+                        help="Existing pinned POLO checkout. By default fetch it into a temporary directory.")
+    parser.add_argument("--polo-worker", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.task not in TASKS[args.family]:
+        parser.error(f"{args.family} tasks are {', '.join(TASKS[args.family])}")
+    if log := os.environ.get("FIXER_DOCS_COVERAGE"):
+        os.environ["FIXER_DOCS_COVERAGE"] = str(Path(log).resolve())
+    figures = args.figures.resolve() if args.figures else None
+    if args.task == "polo" and not args.polo_worker:
+        source = args.polo_source.resolve() if args.polo_source else None
+        with TemporaryDirectory(prefix="fixer-polo-") as working, chdir(working):
+            check_polo(source, figures)
+        return
+    with TemporaryDirectory(prefix="fixer-model-") as working, chdir(working):
+        os.environ.update(
+            FIXER_TASK=args.task,
+            PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
+            DATASET_FIXER_CACHE_DIR=str(Path.cwd() / "cache"),
+            XDG_CACHE_HOME=str(Path.cwd() / ".cache"),
+            YOLO_CONFIG_DIR=str(Path.cwd() / "yolo"), YOLO_OFFLINE="true", YOLO_AUTOINSTALL="false",
+            MPLBACKEND="Agg",
+            WANDB_MODE="offline",
+            WANDB_DATA_DIR=str(Path.cwd() / "wandb-data"),
+            HF_HUB_OFFLINE="1", nnUNet_compile="false",
+            NO_ALBUMENTATIONS_UPDATE="1", OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1",
+            VECLIB_MAXIMUM_THREADS="1", RAYON_NUM_THREADS="1", TOKIO_WORKER_THREADS="1",
+            POLARS_MAX_THREADS="1", MKL_NUM_THREADS="1",
+        )
+        os.environ.setdefault("MPLCONFIGDIR", str(Path.cwd() / "mpl"))
+        check(args.family, args.task, figures)
+
+
+if __name__ == "__main__":
+    main()

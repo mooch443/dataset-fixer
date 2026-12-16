@@ -1,0 +1,97 @@
+---
+title: "Training a model"
+description: "Run a short CPU training session using synthetic data and native trainers."
+---
+
+import Example from '../../../components/Example.astro';
+import Install from '../../../components/Install.astro';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+[`train`](/api/train/) infers the task from a validated dataset. Give it training and validation splits, choose a model, and keep the returned [`TrainingResult`](/api/trainingresult/) for prediction and evaluation.
+
+The walkthrough below trains from scratch in a fresh local directory. Run the blocks in order in one Python session. One epoch demonstrates the data flow. Expect poor predictions until you train longer on representative data.
+
+## Install the backend
+
+<Tabs syncKey="model">
+  <TabItem label="YOLO">
+    For detection, instance or semantic segmentation and pose, use the standard installation.
+
+    <Install />
+  </TabItem>
+  <TabItem label="RF-DETR">
+    Install the RF-DETR extra for detection, instance segmentation and pose.
+
+    <Install extra="rfdetr" />
+  </TabItem>
+  <TabItem label="nnU-Net">
+    The base installation includes nnU-Net v2. Select semantic segmentation.
+
+    <Install />
+  </TabItem>
+  <TabItem label="Identification">
+    Include the identification dependencies for encoder training and enrollment.
+
+    <Install extra="id" />
+  </TabItem>
+</Tabs>
+
+## Prepare a dataset
+
+Use `detect` for your first run. For another task, change the `task` variable before generating the data. Use a fresh directory for each run.
+
+| Task | Value | Compatible examples |
+| --- | --- | --- |
+| Detection | `detect` | YOLO, RF-DETR |
+| Instance segmentation | `segment` | YOLO, RF-DETR |
+| Semantic segmentation | `semantic_segment` | YOLO, nnU-Net |
+| Pose | `pose` | YOLO, RF-DETR |
+| POLO | `polo` | [YOLO with the POLO fork](#point-localization) |
+| Identification | `id` | Identification |
+
+<Example name="models/data" />
+
+The four simulated clips stay intact across the split. For segmentation, this small training exercise explicitly accepts a polygon approximation. [Export directly from masks](/exploration/export/) if you need an exact foreground union.
+
+## Configure the run
+
+For POLO, skip ahead to [point localization](#point-localization).
+
+<Example name="models/config" />
+
+These small CPU settings keep the walkthrough short. For a full run, choose the [resolution, batch size and augmentations](/training/configure/) for your data.
+
+## Fit the model
+
+<Tabs syncKey="model">
+  <TabItem label="YOLO">
+    Construct a local initial checkpoint. For conventional fine-tuning, supply compatible pretrained `weights` instead.
+
+    <Example name="models/train_yolo" />
+  </TabItem>
+  <TabItem label="RF-DETR">
+    The example limits training batches. Pose uses the preview variant, with a resolution divisible by 24.
+
+    <Example name="models/train_rfdetr" />
+  </TabItem>
+  <TabItem label="nnU-Net">
+    Use the semantic dataset prepared above. Limit the native training and validation loops for this exercise.
+
+    <Example name="models/train_nnunet" />
+  </TabItem>
+  <TabItem label="Identification">
+    A [protocol](/api/id/protocol/) distinguishes enrollment images from queries. Here the encoder starts with random weights.
+
+    <Example name="models/train_id" />
+  </TabItem>
+</Tabs>
+
+Keep `result` in the session. Next, [make predictions](/inference/predict/) or [evaluate the checkpoint](/inference/compare/).
+
+## Point localization
+
+The standard Ultralytics distribution lacks the locate trainer. For `task="polo"` the release check runs the [POLO fork](https://github.com/gigumay/POLO/tree/b2f995e1d15edcf30b546fd45e8d25d159d633e2) in an isolated process. It trains from the exported YAML so the class radii are retained. The model then goes through dataset-fixer prediction and evaluation.
+
+<Example name="models/train_polo" />
+
+Use the repository's `python docs/check_models.py --family yolo --task polo` for the isolated setup. This path produces `model` and `predictions` directly. Continue with [collection comparison](/inference/compare/#compare-a-collection).

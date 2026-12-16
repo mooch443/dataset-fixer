@@ -1,0 +1,30 @@
+---
+title: "Reports and comparisons"
+description: "Save summary plots and compare the distribution of two datasets."
+---
+
+import Example from '../../../components/Example.astro';
+import Figure from '../../../components/Figure.astro';
+
+[`Dataset.report`](/api/dataset/#report) writes a compact overview without changing the dataset. Run this with the [local sample](/loading/open/#sample-data).
+
+<Example name="data/report" />
+
+<Figure name="data/overview" alt="Overview of the twelve camera-trap samples and their classes">The sample begins with a single training split. Open the full image to read individual counts.</Figure>
+
+## Compare a transformation
+
+Call [`Dataset.compare`](/api/dataset/#compare) on the original dataset with the exported candidate. Use the [returned pandas tables](/api/datasetcomparisonresult/) to investigate the change.
+
+| Table | What to check |
+| --- | --- |
+| `overview` | Total images and annotations before and after the operation |
+| `splits` | Counts of images, annotated images and objects in each split after tiling |
+| `classes` | Changes in class names and annotation counts for each class ID |
+| `images` | Filter `status` for `added`, `removed`, `modified` or `moved` to find individual examples |
+
+Export uses the same comparison to produce `reports/plots.png`. With `visualize=True`, notebooks display the saved figure. Inspect `reports/dataset-info.json` for numerical operation audits.
+
+## Compare predictions
+
+[Model comparison](/inference/compare/) produces rankings and annotated examples. Use `save_prediction_plots=True` when you need per-image grids. Native comparisons can produce a grid per evaluated image. Semantic reports select a bounded set of cases. [`ModelCollection.visualize`](/api/modelcollection/#visualize) renders sampled semantic comparisons without requiring a full report.

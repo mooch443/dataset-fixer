@@ -1,0 +1,77 @@
+"""Prepare the matching Python source, release metadata and verified browser wheels."""
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import subprocess
+from urllib.request import urlopen
+from zipfile import ZIP_DEFLATED, ZipFile
+
+DOCS = Path(__file__).resolve().parents[1]
+SRC = Path(os.environ.get("DATASET_FIXER_SRC", DOCS.parent / "src")).resolve()
+RUNTIME = "314.0.8"
+OUTPUT = DOCS / "public/python" / RUNTIME
+CORE = {
+    "pyodide.mjs": "1bb8cc14f9405aaa7cd4e00c12edd0a8539de9cc026618d6ee5a9663f367dc70",
+    "pyodide-lock.json": "5dc2fc119108bc148c7457dc86e7675b5c87e1cafd420b9c34c1eaef7b36c010",
+    "pyodide.asm.mjs": "22514b8be6980e28a02c8b1d6387ce8dfe666fc4edf8d547cff5dce29ff4d972",
+    "python_stdlib.zip": "2bd3394a145bfbbe5bbc9d9d6ab9136abbb986c6fef6c142b3a2962227aa5c28",
+    "pyodide.asm.wasm": "e14d49ceca9b4a0e274ea918f3a898de2d3880b6e5573a6cfe1a2267ecc70329",
+}
+PACKAGES = ["numpy", "pandas", "pillow", "pyyaml", "tqdm", "shapely", "opencv-python", "altair", "scipy"]
+
+
+def fetch(item):
+    name, expected = item
+    path = OUTPUT / name
+    if path.exists() and sha256(path.read_bytes()).hexdigest() == expected:
+        return
+    with urlopen(f"https://cdn.jsdelivr.net/pyodide/v{RUNTIME}/full/{name}", timeout=90) as response:
+        data = response.read()
+    if sha256(data).hexdigest() != expected:
+        raise ValueError(f"Bad checksum for {name}. Refusing to bundle this file.")
+    path.write_bytes(data)
+
+
+def runtime():
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    with ThreadPoolExecutor(5) as pool:
+        list(pool.map(fetch, CORE.items()))
+        index = json.loads((OUTPUT / "pyodide-lock.json").read_text())["packages"]
+        needed = list(PACKAGES)
+        wheels = {}
+        while needed:
+            pkg = index[needed.pop().lower().replace("_", "-")]
+            if pkg["file_name"] not in wheels:
+                wheels[pkg["file_name"]] = pkg["sha256"]
+                needed.extend(pkg["depends"])
+        list(pool.map(fetch, wheels.items()))
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=SRC, text=True).strip()
+
+
+def prepare():
+    # The source checkout can be a historical tag while the docs harness stays current.
+    revision = git("rev-parse", "HEAD")
+    release = git("describe", "--tags", "--match", "v[0-9]*", "--abbrev=0", "--always")
+    ref = revision
+    if release.startswith("v") and not git("diff", "--name-only", release, revision, "--", ".", "../pyproject.toml"):
+        ref = release
+    meta = dict(revision=revision, release=release, ref=ref, runtime=RUNTIME, packages=PACKAGES)
+    (DOCS / ".generated").mkdir(exist_ok=True)
+    (DOCS / ".generated/release.json").write_text(json.dumps(meta))
+    runtime()
+    with ZipFile(OUTPUT.parent / "dataset-fixer.zip", "w", compression=ZIP_DEFLATED) as archive:
+        for path in sorted((SRC / "dataset_fixer").rglob("*.py")):
+            if path.name != "_version.py" and "__pycache__" not in path.parts:
+                archive.write(path, path.relative_to(SRC))
+        archive.writestr("dataset_fixer/_version.py", f"__version__ = {ref.removeprefix('v')!r}\n")
+        archive.write(SRC.parent / "LICENSE", "dataset_fixer/LICENSE")
+    print(f"Bundled {ref} with Pyodide {RUNTIME}")
+
+
+if __name__ == "__main__":
+    prepare()

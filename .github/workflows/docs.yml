@@ -1,0 +1,66 @@
+name: Documentation
+run-name: Documentation for ${{ inputs.revision || github.ref_name }} (${{ github.event_name }})
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Optional tag or commit on main to verify with the current documentation
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Site, browser examples and native training
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      DATASET_FIXER_SRC: ${{ github.workspace }}/build/source/src
+      PYTHON: python
+      MPLBACKEND: Agg
+      NO_ALBUMENTATIONS_UPDATE: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      RAYON_NUM_THREADS: "1"
+    steps:
+      - name: Check out the documentation and tests
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check out the framework under test
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          fetch-depth: 0
+          path: build/source
+          persist-credentials: false
+      - name: Require a revision on main
+        run: |
+          git -C build/source merge-base --is-ancestor HEAD origin/main
+          git -C build/source log -1 --format='%H %s'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            build/source/pyproject.toml
+            docs/requirements.txt
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install build tools and native CPU backends
+        run: |
+          npm install --global pnpm@11.25.0
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.2
+          python -m pip install --editable './build/source[test,id]' -r docs/requirements.txt
+          python -m pip check
+      - name: Verify the static site and all examples
+        run: make docs-check

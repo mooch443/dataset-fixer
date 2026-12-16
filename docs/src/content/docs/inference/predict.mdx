@@ -1,0 +1,52 @@
+---
+title: "Making predictions"
+description: "Read boxes, masks, keypoints, point predictions and identity scores."
+---
+
+import Example from '../../../components/Example.astro';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Run this in the same session as [training](/training/train/). For a planned vector transformation, export the images first. A [sampled view](/exploration/inspect/) can be used directly.
+
+## Predict a validation split
+
+Use the same call for detection, instance and semantic segmentation, and pose. For instance segmentation, the extra export creates foreground masks for plotting and calibration. The [POLO example](/training/train/#point-localization) already creates predictions. For identification use the gallery example in the Identification tab below.
+
+<Example name="models/predict" />
+
+## Interpret a result
+
+[`PredictionResult`](/api/predictionresult/) preserves the input order. Index by position or image ID to retrieve an [`ImagePrediction`](/api/imageprediction/).
+
+<Tabs syncKey="task">
+  <TabItem label="Detection">
+    Inspect `objects` for class, score and box geometry. An empty tuple means the model returned no objects at the selected threshold.
+  </TabItem>
+  <TabItem label="Instance segmentation">
+    Each scored object retains its polygons. `foreground_score_map()` projects their maximum covering score to pixels.
+  </TabItem>
+  <TabItem label="Semantic segmentation">
+    `mask` is in output space. `foreground_probability` is available when the backend returns scores. Hard labels alone cannot be re-thresholded.
+  </TabItem>
+  <TabItem label="Pose">
+    Inspect keypoint coordinates and confidence on each object. RF-DETR's native pose ranking scores can exceed one. Preserve their ordering when comparing detections.
+  </TabItem>
+  <TabItem label="POLO">
+    Read the point and its radius for each detection. The radius is expressed in source pixels.
+  </TabItem>
+  <TabItem label="Identification">
+    Enroll references from the protocol, then pass the resulting gallery with held-out queries. A query should never serve as its own reference.
+
+    <Example name="models/predict_id" />
+
+    Inspect `embedding`, `identity_id`, `similarity` and `rejected`. A rejected observation is different from a missing gallery.
+  </TabItem>
+</Tabs>
+
+## Videos
+
+A video source returns [`VideoPredictionResult`](/api/videopredictionresult/). Each [record](/api/videoprediction/) points to an annotated H.264 MP4 and a CSV. Frame and object indices start at zero. Object indices are local to a frame. They do not establish tracks across frames.
+
+## Memory and reuse
+
+The default `batch_size=-1` adapts supported inference batches to available memory. For CUDA or MPS allocation failures, eligible adapters halve the failed batch and retain the resolved size. Use `model.unload()` to release weights. [Inspect or reuse cached predictions](/inference/compare/#prediction-cache) before repeating a long run.

@@ -1,0 +1,7 @@
+node_modules/
+.astro/
+.generated/
+src/content/docs/api/
+public/python/
+public/examples/
+!public/data/animals.zip

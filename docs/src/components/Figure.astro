@@ -1,0 +1,8 @@
+---
+const { name, alt } = Astro.props;
+const src = `/figures/${name}.png`;
+---
+<figure>
+  <a href={src} title="Open full-size figure"><img loading="lazy" src={src} alt={alt} /></a>
+  <figcaption><slot /></figcaption>
+</figure>

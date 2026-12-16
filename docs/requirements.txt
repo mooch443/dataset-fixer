@@ -1,0 +1,6 @@
+# Tested backend versions and additional dependencies used by the POLO trainer.
+ultralytics==8.4.240
+nnunetv2==2.8.1
+wandb==0.31.3
+py-cpuinfo==9.0.0
+seaborn==0.13.2

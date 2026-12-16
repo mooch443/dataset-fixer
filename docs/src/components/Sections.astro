@@ -1,0 +1,30 @@
+---
+const sections = [
+  ['Loading / Validation', '/loading/open/', 'Read images, check labels and diagnose errors.'],
+  ['Exploration', '/exploration/inspect/', 'Inspect, split, tile and export a dataset.'],
+  ['Training', '/training/train/', 'Fit a model and keep a recoverable checkpoint.'],
+  ['Inference', '/inference/predict/', 'Predict, compare models and tune thresholds.'],
+  ['Plotting', '/plotting/datasets/', 'Inspect annotations and save figures.'],
+];
+---
+<div class="sections">
+  {sections.map(([title, link, description], index) => (
+    <a href={link}>
+      <span>0{index + 1}</span><strong>{title}</strong><small>{description}</small><span aria-hidden="true">→</span>
+    </a>
+  ))}
+</div>
+<style>
+  .sections a { margin:0; padding:1.04rem 0; border-top:1px solid var(--sl-color-hairline);
+    display:grid; grid-template-columns:3rem minmax(12rem, 1fr) 2fr 1.5rem; gap:.3rem;
+    color:var(--sl-color-text-accent); text-decoration:none; align-items:center; }
+  .sections a:last-child { border-bottom:1px solid var(--sl-color-hairline); }
+  .sections span { font: .9rem var(--sl-font-mono); }
+  .sections small { color:var(--sl-color-gray-2); font-size:.94rem; }
+  .sections strong { font-weight:550; color:var(--sl-color-white); }
+  .sections a:hover strong { color:var(--sl-color-text-accent); }
+  @media(max-width:42rem) {
+    .sections a {grid-template-columns:2rem 1fr 1.2rem;}
+    .sections small {grid-area:2/2;}
+  }
+</style>

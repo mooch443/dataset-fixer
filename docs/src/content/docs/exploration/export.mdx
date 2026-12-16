@@ -1,0 +1,57 @@
+---
+title: "Export and provenance"
+description: "Publish a validated derivative and trace new images to their originals."
+---
+
+import Example from '../../../components/Example.astro';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+## Preview the plan
+
+[`export(dry_run=True)`](/api/dataset/#export) prints the destination and pending operations without writing the derivative. This path is available in the browser.
+
+<Example name="data/dry_run" live />
+
+## Write a dataset locally
+
+Choose a new directory outside the source tree. The exporter builds in a temporary directory, validates the result and publishes it atomically. Existing destinations are protected. The returned [`Dataset`](/api/dataset/) already contains the validated index, so you can use it without reopening the files.
+
+<Tabs syncKey="task">
+  <TabItem label="Detection">
+    Use the same YOLO export for boxes, poses and points. This example reopens the split through the returned dataset and locates an original image.
+
+    <Example name="data/export" />
+  </TabItem>
+  <TabItem label="Instance segmentation">
+    Use [`export_formats`](/api/dataset/#export_formats) to produce matching vector and mask exports. Choose two separate destinations, neither inside the other. The exporter writes YOLO first, then generates masks from those polygons. Any approximation affects both outputs.
+
+    <Example name="data/formats" />
+
+    YOLO polygons cannot encode holes directly. `allow_lossy="bridge-holes"` opens a narrow channel and `True` permits filling holes or simplifying disconnected masks. Review the conversion before using it.
+  </TabItem>
+  <TabItem label="Semantic segmentation">
+    For an exact binary foreground union, export directly from the source masks. This preserves holes and disconnected regions but discards instance identities.
+
+    <Example name="data/masks" />
+  </TabItem>
+  <TabItem label="Identification">
+    A manifest can reference original crops. Use `copy_images=True` to carry pixels with it. Lossless JPEG XL is the default, with PNG available for interoperability.
+
+    <Example name="data/export_identity" />
+  </TabItem>
+</Tabs>
+
+## Follow an image back to its source
+
+| YOLO report | Contents |
+| --- | --- |
+| `reports/dataset-info.json` | Settings, environment, seeds, operation history, validation and audits |
+| `reports/source.json` | Snapshot of the immediate source |
+| `reports/lineage.json.gz` | Parent and original hashes, crop coordinates and transformation chain |
+| `reports/plots.png` | Visual comparison of source and output |
+
+The generated `data.yaml` uses relative split paths such as `val/images`. Reports retain absolute paths for tracing. Check them before sharing a dataset publicly.
+
+After moving a dataset, give [`trace`](/api/dataset/#trace) a list of folders in `search_paths` to find ancestors by ID. If only a mount point changed, map the old prefix to the new one with `path_rewrites`. Use [`for_sample`](/api/datasettrace/#for_sample) to inspect a particular image.
+
+[`update`](/api/dataset/#update) upgrades generated report metadata in place by default. Supply `dest` to make a separate upgraded copy. Image, mask and label bytes stay unchanged.

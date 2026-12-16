@@ -1,0 +1,54 @@
+---
+import Install from './Install.astro';
+import release from '../../.generated/release.json';
+---
+<div class="intro">
+  <div>
+    <div class="meta">Python ≥ 3.11 <span>/</span> {release.ref.slice(0, 8)} <span>/</span> MIT</div>
+    <h1 id="_top" data-page-title>dataset-fixer</h1>
+    <p>Validate, transform and compare computer vision datasets. Trace every crop back to its source.</p>
+    <Install />
+    <div class="actions">
+      <a href="/start/">Get started <span aria-hidden="true">→</span></a>
+      <a href="/api/">API reference</a>
+    </div>
+  </div>
+  <figure>
+    <div class="sample">
+      <img alt="Blue bird on the forest floor, cropped from the SAWIT camera trap dataset" src="/figures/data/animal.jpg" width="960" height="600" />
+      <img id="box" alt="The YOLO bounding box around the bird" src="/figures/data/animal-annotated.jpg" width="960" height="600" fetchpriority="high" />
+    </div>
+    <figcaption>
+      <a href="/loading/open/#sample-data">SAWIT · IMG-Bird-10</a>
+      <button aria-pressed="true" aria-controls="box"><span></span> Labels</button>
+    </figcaption>
+  </figure>
+</div>
+<script>
+  const toggle = document.querySelector<HTMLButtonElement>('[aria-controls="box"]');
+  toggle?.addEventListener('click', () => {
+    const box = document.getElementById('box')!;
+    box.hidden = !box.hidden;
+    toggle.setAttribute('aria-pressed', String(!box.hidden));
+  });
+</script>
+<style>
+  .intro { display:grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items:center; gap:clamp(2rem,4vw,4rem); padding-block: clamp(1.5rem,5vw,4rem) 2.5rem; }
+  .meta, figcaption { font: .82rem var(--sl-font-mono); color:var(--sl-color-gray-2); }
+  .meta span { color:var(--sl-color-text-accent); margin-inline:.48rem; }
+  h1 { font-family:var(--sl-font-mono); font-size:clamp(2rem,4.7vw,4.3rem); color:var(--sl-color-white); line-height:1.15; letter-spacing:-.06em; margin:.9rem 0; }
+  p { color:var(--sl-color-gray-2); font-size:clamp(1.05rem,1.3vw,1.22rem); line-height:1.55; margin:0 0 1.4rem; max-width:42ch; }
+  .actions { display:flex; align-items:center; flex-wrap:wrap; gap:1.4rem; margin-top:1.5rem; }
+  .actions a { text-decoration:none; font-size:.96rem; font-weight:550; }
+  .actions a:first-child { padding:.66rem 1.1rem; border-radius:.4rem; background:var(--sl-color-text-accent); color:var(--sl-color-black); }
+  .actions span { margin-inline-start:.55rem; }
+  .sample { display:grid; border-radius: .75rem; overflow:hidden; }
+  .sample img { grid-area:1/1; width:100%; height:auto; }
+  [hidden] { display:none; }
+  figcaption { display:flex; align-items:center; justify-content:space-between; margin-top:.75rem; }
+  figcaption a { color:inherit; text-decoration:none; }
+  button { font:inherit; color:var(--sl-color-text-accent); border:none; background:none; cursor:pointer; padding:.3rem; }
+  button span { display:inline-block; width:.8rem; height:.8rem; border:1px solid; vertical-align:-.08rem; border-radius:3px; }
+  button[aria-pressed=true] span { background:currentColor; box-shadow:inset 0 0 0 2px var(--sl-color-bg); }
+  @media(max-width: 50rem) { .intro {grid-template-columns:1fr; padding-block: .8rem 1.8rem;} h1 {font-size:clamp(2.2rem,10vw,3.8rem);} }
+</style>

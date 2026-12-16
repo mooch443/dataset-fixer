@@ -1,0 +1,53 @@
+---
+title: "Visualizing datasets"
+description: "Check labels visually across detection, segmentation, pose, POLO and identity datasets."
+---
+
+import Example from '../../../components/Example.astro';
+import Figure from '../../../components/Figure.astro';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Use [`Dataset.visualize`](/api/dataset/#visualize) to inspect a small reproducible sample. Extract the [camera-trap photos](/data/animals.zip) locally. This example writes a PNG without opening an interactive window.
+
+<Example name="data/plot" />
+
+## Read the overlay
+
+The same call adapts to the loaded labels. Here are representative outputs from the photo dataset and [synthetic examples](/loading/synthetic/). Select a figure to open the full resolution.
+
+<Tabs syncKey="task">
+  <TabItem label="Detection">
+    <Figure name="data/preview" alt="Lizard, bird and frog in annotated camera-trap frames">Look for background that was labeled as an animal and animals missing a box.</Figure>
+  </TabItem>
+  <TabItem label="Instance segmentation">
+    <Figure name="data/segment" alt="Instance polygons around generated animals">Inspect contours near touching bodies and the image boundary.</Figure>
+  </TabItem>
+  <TabItem label="Semantic segmentation">
+    <Figure name="data/masks" alt="Generated animals with foreground masks">Overlapping objects belong to the same foreground region.</Figure>
+  </TabItem>
+  <TabItem label="Pose">
+    <Figure name="data/pose" alt="Yellow head and cyan tail keypoints">Check keypoint ordering across orientations.</Figure>
+  </TabItem>
+  <TabItem label="POLO">
+    <Figure name="data/polo" alt="Localizations on synthetic animals">Check that the center and class radius agree with the object scale.</Figure>
+  </TabItem>
+  <TabItem label="Identification">
+    <Figure name="data/crops" alt="Cropped individuals from a held-out clip">Check orientation, padding and the identity label.</Figure>
+  </TabItem>
+</Tabs>
+
+<details>
+<summary>Recreate the instance and POLO views</summary>
+
+<Example name="data/views" />
+</details>
+
+## Choose the scale
+
+Use `samples=None` to include an entire split. For large inputs, sample first. Keep the seed fixed and change `zoom` to compare each object with its surroundings. [Customize the annotation style](/plotting/style/) to expose smaller details.
+
+## Preview training targets
+
+Pass `weights`, `config`, `augmentations` or a backend selector to see paired images and [augmented training targets](/training/configure/#preview-the-actual-augmentation). Weights identify the backend and input geometry. The preview runs without inference or weight updates.
+
+The `split` argument selects the source pool. Even with `split="val"`, the preview applies training transforms. Mosaic draws only from that pool, and `label_fn` receives the anchor image's path. A preview `seed` overrides `config.seed` for this call alone.

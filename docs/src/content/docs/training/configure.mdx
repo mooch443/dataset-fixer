@@ -1,0 +1,52 @@
+---
+title: "Configuration and augmentation"
+description: "Control compute, augmentation and repeatability without losing model-specific settings."
+---
+
+import Example from '../../../components/Example.astro';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Start from the [training example](/training/train/). Use [`TrainingConfig`](/api/trainingconfig/) for shared settings. The training session owns [checkpointing](/training/checkpoints/) independently of the optimizer.
+
+<Example name="models/config" />
+
+## Size the run
+
+| Setting | How to choose |
+| --- | --- |
+| `resolution` | Match the feature scale and backend stride. RF-DETR pose requires a multiple of 24. |
+| `batch_size` | Start small and increase until throughput levels off or memory gets tight. |
+| `workers` | Zero keeps data loading in the main process. Increase only if decoding limits training. |
+| `seed` | Record it alongside the dataset fingerprint, model revision and software versions. |
+| `epochs` | With `resume`, this is the total, including completed epochs. |
+
+Use `backend_options` for native options. A conflicting native alias for a shared option raises an error. Start with a new `output_dir` for each experiment.
+
+<details>
+<summary>Prepare semantic masks for a native trainer</summary>
+
+[`convert.prepare`](/api/convert/prepare/) caches converted data and records the image interpolation and mask mapping. Choose a [target format](/api/convert/kind/) and set `native_tile_size` to the largest expected source dimensions. Smaller images resize together with their masks. Larger inputs raise by default. With `errors="skip"`, review `preparation-skips.json` before training.
+
+For lossy binary JPEG masks, check `mask_threshold` against the source values. Prepare instance labels from the original annotations, since a foreground union loses instance boundaries.
+</details>
+
+## Preview the actual augmentation
+
+[`Dataset.visualize`](/api/dataset/#visualize) accepts the same `augmentations` and training configuration as [`train`](/api/train/). Inspect a few transformed annotations before training. `augmentation_samples=0` disables automatic preview grids.
+
+<Tabs syncKey="model">
+  <TabItem label="YOLO">
+    Combine native settings and an Albumentations list in one augmentation dictionary. Omitted keys retain native defaults. An empty list under `"augmentations"` disables only the Albumentations stage. Configure `mosaic`, `mixup` and `fliplr` separately. The preview shows the initial pipeline, before training schedules such as `close_mosaic` take effect.
+  </TabItem>
+  <TabItem label="RF-DETR">
+    Put transforms such as `HorizontalFlip` in the augmentation dictionary and optimizer settings such as `lr_encoder` in `backend_options`. Supply Lightning arguments inside `backend_options["trainer_options"]`. Lightning may run a validation sanity check before training. Check the progress bar if an epoch 1 validation table appears unexpectedly early.
+  </TabItem>
+  <TabItem label="nnU-Net">
+    Use the native callable augmentation configuration for paired images and masks.
+  </TabItem>
+  <TabItem label="Identification">
+    Start from [`default_augmentations`](/api/id/default_augmentations/). Avoid transforms that remove the markings used to identify an individual. [Register a custom backbone](/api/id/register_backbone/) when you need a different encoder.
+  </TabItem>
+</Tabs>
+
+For a fixed augmented dataset shared across experiments, use [`Dataset.augment`](/exploration/transform/#edit-classes-and-augment) and export it once.

@@ -1,0 +1,28 @@
+---
+title: "Calibration and identification"
+description: "Choose segmentation thresholds and evaluate open-set identity decisions."
+---
+
+import Example from '../../../components/Example.astro';
+
+## Tune a foreground threshold
+
+Choose an operating point on validation data. Keep a final test split untouched. [`calibrate_prediction_thresholds`](/api/calibrate_prediction_thresholds/) needs semantic-mask ground truth. Put observations from one recording in the same fold so correlated frames cannot leak between folds.
+
+After [training](/training/train/) and [prediction](/inference/predict/), use compatible saved scores to evaluate several candidate thresholds.
+
+<Example name="models/calibrate" />
+
+The [result](/api/thresholdcalibrationresult/) includes threshold scores and recommendations. Missing probability maps and missing scored instances have separate rerun switches. A hard mask alone cannot provide probabilities. Check [`PredictionScoreUnavailableError`](/api/predictionscoreunavailableerror/) if the backend did not return scores.
+
+## Recognize an individual
+
+[`Protocol`](/api/id/protocol/) assigns training, gallery and query roles. Keep identity metadata, source pixels and clips separate when choosing references. An [open-set protocol](/api/id/protocol/#open_set) includes identities absent from the reference gallery.
+
+[`Model.enroll`](/api/model/#enroll) returns a [gallery](/api/id/gallery/) of references. Compare a query embedding with each enrolled identity. Inspect similarities and rejection decisions, especially on unfamiliar individuals.
+
+## Reject unknown queries
+
+Use [`TrainingResult.calibrate`](/api/trainingresult/#calibrate) on an identity protocol with held-out unknowns. Select a target false positive identification rate. [`RejectionCalibration`](/api/id/rejectioncalibration/) retains the threshold and compatibility information for later queries. A gallery or encoder change requires rechecking calibration.
+
+Use [attention and marking visualizations](/plotting/predictions/#inspect-an-identity) to investigate plausible matches and mistakes.

@@ -1,0 +1,12 @@
+/* Keep long Python identifiers readable without widening the document. */
+:root { --sl-content-width: 49rem; }
+.site-title { gap: .55rem; }
+.site-title img { height:1.9rem; width:1.9rem; }
+.sl-markdown-content :is(p, li, td, th, h2, h3, h4) code, h1, .sidebar-content a { overflow-wrap: anywhere; }
+.sl-markdown-content :is(figure, img) { max-width:100%; }
+.sl-markdown-content img { height:auto; border-radius:.4rem; }
+.sl-markdown-content figcaption { font-size:.88rem; color:var(--sl-color-gray-2); }
+.sl-markdown-content table { font-size:.94rem; }
+.sl-markdown-content td { vertical-align:top; }
+.sl-markdown-content :is(h2,h3) { line-height:1.32; }
+@media (max-width: 32rem) { .site-title {font-size:1.02rem;} .site-title img {width:1.5rem;} }

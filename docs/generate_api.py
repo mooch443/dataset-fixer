@@ -1,0 +1,546 @@
+"""Generate the Starlight Python reference without importing training dependencies.
+
+Run with Python 3.11+ from any directory. The source checkout can be selected
+with DATASET_FIXER_SRC (the directory containing dataset_fixer) and DOCS_REVISION.
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+from dataclasses import dataclass, field
+from functools import cache
+from importlib.util import resolve_name
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+
+
+ROOT = Path(__file__).resolve().parent
+CONTENT = ROOT / "src/content/docs"
+SIDEBAR = ROOT / ".generated/sidebar.json"
+SRC = Path(os.environ.get("DATASET_FIXER_SRC", ROOT.parent / "src")).resolve()
+PACKAGE = "dataset_fixer"
+REPOSITORY = "https://github.com/mooch443/dataset-fixer"
+
+# A symbol belongs to exactly one guide. Aliases share a reference page.
+GUIDES = {
+    "loading/open": ("Open a dataset", "Dataset public_examples.download_sawit_examples __version__"),
+    "loading/validation": ("Validate annotations", "DatasetValidationError PolygonRepairConfig"),
+    "loading/formats": ("Formats and tasks", "Task"),
+    "loading/synthetic": ("Synthetic scenes", "synthetic.generate synthetic.identity"),
+    "exploration/inspect": ("Inspect a dataset", "id.stats"),
+    "exploration/split": ("Split without leakage", "id.Protocol"),
+    "exploration/transform": ("Transform annotations", "id.from_dataset"),
+    "exploration/export": ("Export and trace", "DatasetTrace DatasetTraceNode SampleTrace bounded_slug"),
+    "training/train": ("Train a model", "train ModelTypes TrainingSession TrainingResult id.train"),
+    "training/configure": ("Configure training",
+                           "TrainingConfig TrainingEvent training.TrainingCallback Geometry "
+                           "convert.prepare convert.Kind convert.Prepared id.register_backbone id.default_augmentations"),
+    "training/checkpoints": ("Save checkpoints", "CheckpointConfig CheckpointProvider Checkpoints "
+                             "bundle.create bundle.Config bundle.Outcome bundle.Bundle"),
+    "training/tracking": ("Track a run", "WandbConfig wandb.configure wandb.upload"),
+    "inference/models": ("Load models", "Model ModelCollection"),
+    "inference/predict": ("Predict on images and videos", "ModelInput PredictionResult ImagePrediction "
+                          "VideoPredictionResult VideoPrediction PredictionCache PredictionCacheMissError id.Gallery"),
+    "inference/compare": ("Compare models", "ComparisonResult SemanticComparisonResult"),
+    "inference/calibrate": ("Calibrate thresholds", "calibrate_prediction_thresholds ThresholdCalibrationResult "
+                            "PredictionScoreUnavailableError id.RejectionCalibration"),
+    "plotting/datasets": ("Visualize annotations", "MarkerStyle"),
+    "plotting/predictions": ("Inspect predictions", "id.visualize_attention id.explain_markings"),
+    "plotting/reports": ("Read dataset reports", "DatasetComparisonResult"),
+    "plotting/style": ("Style figures", "ModelBadge ModelPresentation model_badges model_label "
+                       "model_full_label model_presentation"),
+}
+
+# Keep frequently visited methods near the top of the two largest pages.
+SECTIONS = {
+    "Dataset": {
+        "loading/open": "open name location data_yaml format image_dirs mask_dirs task splits classes",
+        "loading/validation": "warnings validation_audit training_ready assert_trainable",
+        "exploration/inspect": "sample filter add",
+        "exploration/split": "split move_images_with_classes move_n_groups holdout with_sampling limit_coverage",
+        "exploration/transform": "remove_classes rename_classes rebalance_classes rebalance_empty tile augment",
+        "exploration/export": "export export_formats export_video trace update manifest manifest_path "
+                              "settings history provenance",
+        "plotting/datasets": "visualize report compare",
+    },
+    "Model": {
+        "inference/models": "load_many describe loaded unload name slug canonical_name kind task path model_folder "
+                            "model_type source_key source_dataset_zip source_created_at wandb training_dataset "
+                            "checkpoint checkpoint_files checkpoint_sha256 digest hash",
+        "inference/predict": "predict settings inference resolution native_tile_size input_size upscale_factor "
+                             "effective_resolution geometry device workers batch_size nnunet_tta folds confidence "
+                             "postprocess foreground_probability_threshold prediction_threshold",
+        "inference/compare": "compare",
+        "inference/calibrate": "gallery enroll embed rejection calibrate",
+        "plotting/predictions": "visualize",
+    },
+}
+
+# These public properties and helpers have no standalone docstring in the package.
+DESCRIPTIONS = {
+    "__version__": "Version string for this installation, derived from the Git revision at build time.",
+    "training.TrainingCallback": "A callable that accepts one `TrainingEvent` and returns `None`.",
+    "ModelTypes": "Model families accepted by the `type` argument of `train()`.",
+    "TrainingResult.model": "Load and reuse the model for the best checkpoint. Raises `RuntimeError` if no best weights exist.",
+    "DatasetTrace.tiles": "Sample mappings that have a tile index or recorded crop.",
+    "DatasetTrace.complete": "Whether every dataset in the ancestry chain is available at its resolved path.",
+    "DatasetTrace.summary": "Format the ancestry chain and sample counts as text.",
+    "ImagePrediction.identity_id": "Assigned gallery identity, or `None` if no individual was identified.",
+    "ImagePrediction.rejected": "Whether the identity query was rejected, or `None` when no decision was recorded.",
+    "Geometry.complete": "Whether the native tile size, scale and model input size are all known.",
+    "Geometry.as_dict": "Return the native tile size, scale and input size as JSON-compatible values.",
+    "VideoPredictionResult.summary": "Summarize the model, task, output location, videos, frames, objects and inference time.",
+    "id.Gallery.identities": "Distinct enrolled identity labels in sorted order.",
+    "id.Gallery.fingerprint": "SHA-256 digest of the embeddings, model fingerprint, labels and reference records.",
+    "convert.Prepared.data_yaml": "Path to the prepared training YAML when available, otherwise `None`.",
+    "convert.Prepared.manifest": "Path to the first generated preparation manifest.",
+}
+
+DETAILS = {
+    "public_examples.download_sawit_examples": {
+        "root": "Dedicated example directory. Changing the selection replaces the two generated dataset folders.",
+        "images_per_class": "How many images to select for each of the frog, lizard and bird groups. Use at least four.",
+    },
+    "id.Protocol": {
+        "training": "Training view with reserved unknown and novel identities excluded.",
+        "references": "Selected reference observations for enrollment.",
+        "reference_candidates": "Pool of observations eligible for reference selection.",
+        "queries": "Fixed validation and test queries after excluding enrollment observations.",
+        "limitations": "Warnings about independence between reference and query observations.",
+    },
+    "CheckpointProvider": {"config": "Checkpoint publication and backup policy."},
+    "id.visualize_attention": {"destination": "Optional output image path. Raw attributions are saved in NPZ and JSON files."},
+    "id.train": {"kwargs": "Additional options passed to [train](/api/train/) with `type='id'`."},
+    "Model.embed": {"kwargs": "Embedding options including split, batch size, device and prediction cache."},
+    "id.Gallery.visualize": {"kwargs": "Options accepted by [Dataset.visualize](/api/dataset/#visualize)."},
+    "id.Gallery.visualize_attention": {"kwargs": "Reference selection and display options described below."},
+}
+
+# Document values returned by methods with no explicit return annotation.
+RESULTS = {
+    "TrainingSession.finish": "bool", "TrainingResult.model": "Model",
+    "TrainingResult.evaluate": "ComparisonResult | SemanticComparisonResult",
+    "TrainingResult.calibrate": "id.RejectionCalibration",
+    "Model.gallery": "id.Gallery | None", "Model.rejection": "id.RejectionCalibration | None",
+    "Model.enroll": "id.Gallery", "Model.calibrate": "id.RejectionCalibration", "Model.embed": "PredictionResult",
+    "ImagePrediction.embedding": "np.ndarray | None", "ImagePrediction.identity_id": "str | None",
+    "ImagePrediction.similarity": "float | None", "ImagePrediction.rejected": "bool | None",
+    "id.train": "TrainingResult", "id.from_dataset": "Dataset", "id.stats": "pd.DataFrame",
+    "id.register_backbone": "str", "id.default_augmentations": "list",
+    "id.visualize_attention": "Altair chart", "id.explain_markings": "pd.DataFrame",
+    "id.Protocol.open_set": "id.Protocol", "id.Gallery.identities": "tuple[str, ...]",
+    "id.Gallery.fingerprint": "str", "id.Gallery.summary": "pd.DataFrame", "id.Gallery.scores": "np.ndarray",
+    "id.Gallery.visualize": "Altair chart", "id.Gallery.visualize_attention": "Altair chart",
+    "id.Gallery.validate": "None", "id.Gallery.save": "Path", "id.Gallery.load": "id.Gallery",
+    "id.RejectionCalibration.validate": "None", "id.RejectionCalibration.save": "Path",
+    "id.RejectionCalibration.load": "id.RejectionCalibration",
+}
+
+NOTES = {
+    "Dataset": "Start with [Dataset.open](#open). Most transformations return a new plan. "
+               "Use [export](#export) to write the planned images and annotations.",
+    "Dataset.open": "You can also open a ZIP archive or a `roboflow:workspace/project/version` source. "
+                    "For identification data, select the reader with `format`.",
+    "Dataset.export": "For identity data, set `format='identity_manifest'` and provide an explicit destination.",
+    "Model": "Use [predict](#predict) for inference or [compare](#compare) to evaluate a labeled split. "
+             "[load_many](#load_many) returns a [ModelCollection](/api/modelcollection/).",
+    "DatasetValidationError": "Inspect `error.issues` for the individual messages, locations, values and suggested fixes.",
+    "PredictionCacheMissError": "Inspect `error.reason` to distinguish a missing prediction from a missing score map.",
+    "PredictionScoreUnavailableError": "The `error.reason` attribute identifies the missing score product.",
+    "TrainingSession": "Use `with TrainingSession(...) as session` to keep the run active through evaluation. "
+                       "Inspect `session.results`, `session.active` and `session.disconnected` to check its state.",
+    "ModelCollection": "Use `len(models)`, iterate in model order or select a model by index or exact name.",
+    "PredictionResult": "Use `len(result)`, iterate in input order or select a record by index or image ID.",
+    "VideoPredictionResult": "Use `len(result)`, iterate in input order or select a video by index.",
+    "public_examples.download_sawit_examples": "Use `paths['unsplit']` for splitting exercises or "
+        "`paths['fixed']` for an existing train/validation split. Both use the MIT-licensed "
+        "[SAWIT dataset](https://github.com/dtnguyen0304/sawit).",
+}
+
+
+@dataclass
+class Entry:
+    key: str
+    path: Path
+    node: ast.AST
+    aliases: list[str] = field(default_factory=list)
+
+    @property
+    def slug(self):
+        return "api/" + self.key.lower().replace(".", "/").strip("_")
+
+
+@cache
+def module(name):
+    base = SRC.joinpath(*name.split("."))
+    path = base / "__init__.py" if base.is_dir() else base.with_suffix(".py")
+    return path, ast.parse(path.read_text(encoding="utf-8"), filename=str(path)).body
+
+
+def resolve(namespace, name):
+    path, body = module(namespace)
+    for node in body:
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef)) and node.name == name:
+            return path, node
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == name:
+            return path, node
+        if name == "__version__" and isinstance(node, ast.Try):
+            return path, node.body[0]  # setuptools-scm generates the actual value at build time.
+        if isinstance(node, ast.ImportFrom):
+            for item in node.names:
+                if (item.asname or item.name) == name:
+                    scope = namespace if path.name == "__init__.py" else namespace.rpartition(".")[0]
+                    target = resolve_name("." * node.level + (node.module or ""), scope)
+                    return resolve(target, item.name)
+    raise ValueError(f"Unresolved public export {namespace}.{name}")
+
+
+def inventory():
+    entries = {}
+    for path in sorted((SRC / PACKAGE).rglob("__init__.py")):
+        namespace = ".".join(path.parent.relative_to(SRC).parts)
+        for node in module(namespace)[1]:
+            if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "__all__":
+                for name in ast.literal_eval(node.value):
+                    source, definition = resolve(namespace, name)
+                    key = f"{namespace}.{name}".removeprefix(PACKAGE + ".")
+                    if definition in entries:
+                        entries[definition].aliases.append(key)
+                    else:
+                        entries[definition] = Entry(key, source, definition)
+    # This helper is documented in examples/README.md outside the export lists.
+    path, node = resolve(PACKAGE + ".public_examples", "download_sawit_examples")
+    entries[node] = Entry("public_examples.download_sawit_examples", path, node)
+    return {entry.key: entry for entry in entries.values()}
+
+
+@dataclass
+class Documentation:
+    intro: str
+    parameters: dict[str, dict[str, str]] = field(default_factory=dict)
+    returns: str = ""
+    notes: str = ""
+
+
+def describe(node, name):
+    """Read Google-style, grouped and unheaded parameter lists in the package."""
+    doc = ast.get_docstring(node) if isinstance(node, (ast.ClassDef, ast.FunctionDef)) else None
+    if not doc and name not in DESCRIPTIONS:
+        raise ValueError(f"{name} needs a docstring or an entry in DESCRIPTIONS")
+    lines = (doc or DESCRIPTIONS[name]).splitlines()
+    intro, notes, result = [], [], []
+    sections = {}
+    section = current = None
+    for line in lines:
+        if line in {"Parameters:", "Args:", "Attributes:", "Common parameters:", "Grid parameters:",
+                    "Coverage parameters:", "Returns:"}:
+            section = "Parameters" if line == "Args:" else line[:-1]
+            current = None
+        elif match := re.match(r"^(?:    )?(\*{0,2}[a-z_]\w*):(?: |$)(.*)", line):
+            section = section or "Parameters"
+            current = sections.setdefault(section, {}).setdefault(match[1].lstrip("*"), [])
+            current.append(match[2])
+        elif section == "Returns":
+            result.append(line.strip())
+        elif section is None:
+            intro.append(line)
+        elif line.startswith(" ") and current is not None:
+            current.append(line.strip())
+        elif line.strip():
+            current = None
+            notes.append(line.strip())
+    params = {title: {key: " ".join(values).strip() for key, values in params.items()
+                      if not (isinstance(node, ast.ClassDef) and key.startswith("_"))}
+              for title, params in sections.items()}
+    if name in DETAILS:
+        params.setdefault("Parameters", {}).update(DETAILS[name])
+    if name == "Dataset.tile":
+        # The CSV is transient. OutputBuilder collects it in the final dataset manifest.
+        coverage = params["Coverage parameters"]
+        coverage["background_ratio"] = coverage["background_ratio"].replace(
+            "coverage_summary/tile_summary.csv", "manifest['audits']['coverage.tile_summary']")
+    return Documentation("\n".join(intro).strip(), params, " ".join(result).strip(), " ".join(notes))
+
+
+def annotation(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value  # quoted forward reference
+    return ast.unparse(node) if node is not None else ""
+
+
+def arguments(node):
+    """Yield the exact parameter order, including keyword-only and positional-only markers."""
+    args = node.args
+    positional = [*args.posonlyargs, *args.args]
+    defaults = [None] * (len(positional) - len(args.defaults)) + args.defaults
+    for index, (arg, default) in enumerate(zip(positional, defaults)):
+        if index == 0 and arg.arg in {"self", "cls"}:
+            continue
+        yield arg.arg, annotation(arg.annotation), default_value(default)
+        if index + 1 == len(args.posonlyargs):
+            yield "/", "", ""
+    if args.vararg:
+        yield "*" + args.vararg.arg, annotation(args.vararg.annotation), ""
+    elif args.kwonlyargs:
+        yield "*", "", ""
+    for arg, default in zip(args.kwonlyargs, args.kw_defaults):
+        yield arg.arg, annotation(arg.annotation), default_value(default)
+    if args.kwarg:
+        yield "**" + args.kwarg.arg, annotation(args.kwarg.annotation), ""
+
+
+def default_value(value):
+    return ast.unparse(value) if value is not None else ""
+
+
+def fields(node):
+    for item in node.body:
+        if not isinstance(item, ast.AnnAssign) or item.target.id.startswith("_"):
+            continue
+        value = item.value
+        init = True
+        if isinstance(value, ast.Call) and ast.unparse(value.func) == "field":
+            options = {kw.arg: kw.value for kw in value.keywords}
+            init = "init" not in options or ast.literal_eval(options["init"])
+            value = options.get("default")
+            if "default_factory" in options:
+                value = ast.Call(func=options["default_factory"], args=[], keywords=[])
+        yield item.target.id, annotation(item.annotation), default_value(value), init
+
+
+def signature(name, params, result):
+    args = []
+    for arg, hint, default in params:
+        if hint:
+            arg += ": " + hint
+        if default:
+            arg += (" = " if hint else "=") + default
+        args.append(arg)
+    tail = ")" + (f" -> {result}" if result else "")
+    line = name + "(" + ", ".join(args) + tail
+    if len(line) > 85 and args:
+        line = name + "(\n    " + ",\n    ".join(args) + ",\n" + tail
+    return f"```python\n{line}\n```"
+
+
+def frontmatter(title, summary):
+    description = re.sub(r":\w+:|`", "", summary.splitlines()[0])
+    return f"---\ntitle: {json.dumps(title)}\ndescription: {json.dumps(description)}\n---"
+
+
+def table(headers, rows):
+    def row(values):
+        return "| " + " | ".join(value.replace("|", r"\|") for value in values) + " |"
+    return "\n".join([row(headers), row(["---"] * len(headers)), *(row(values) for values in rows)])
+
+
+def guide_link(path):
+    return f"[{GUIDES[path][0]}](/{path}/)"
+
+
+class Reference:
+    def __init__(self, entries, revision):
+        self.entries = entries
+        self.source = f"{REPOSITORY}/blob/{revision}/src/"
+        self.links = {}
+        for key, entry in entries.items():
+            for alias in [key, *entry.aliases]:
+                self.links[alias] = f"/{entry.slug}/"
+            self.links.setdefault(key.split(".")[-1], f"/{entry.slug}/")
+            if isinstance(entry.node, ast.ClassDef):
+                for member in entry.node.body:
+                    if isinstance(member, ast.FunctionDef) and not member.name.startswith("_"):
+                        self.links[f"{key}.{member.name}"] = f"/{entry.slug}/#{member.name}"
+
+    def prose(self, text, key):
+        def link(match):
+            label = match[1].removeprefix(PACKAGE + ".")
+            path = self.links.get(f"{key}.{label}") or self.links.get(label)
+            return f"[`{label}`]({path})" if path else f"`{label}`"
+
+        text = re.sub(r":(?:class|func|meth|attr|mod):`([^`]+)`", link, text).replace("``", "`")
+        # Preserve the two mode definitions in Dataset.tile as a readable list.
+        text = re.sub(r'\n    (`"\w+"`):\n        ', r'\n- \1 — ', text)
+        text = text.replace("\nModes:\n", "\n")
+        return re.sub(r"(?<!\n)\n(?![\n-])\s*", " ", text)
+
+    def source_link(self, entry, node):
+        return f"[Source]({self.source}{entry.path.relative_to(SRC).as_posix()}#L{node.lineno})"
+
+    def details(self, entry, key, doc, params, result, *, attributes=False):
+        descriptions = {name: text for section in doc.parameters.values() for name, text in section.items()}
+        args = {arg.lstrip("*"): (arg, hint) for arg, hint, _ in params if arg not in {"*", "/"}}
+        mismatch = args.keys() ^ {name for name, text in descriptions.items() if text}
+        if mismatch:
+            raise ValueError(f"Check parameter descriptions for {key}: {sorted(mismatch)}")
+        for title, rows in doc.parameters.items():
+            if not rows:
+                continue
+            label = "Fields" if attributes and title == "Parameters" else title
+            values = []
+            for name, text in rows.items():
+                arg, hint = args[name]
+                code = f"`{arg}`"
+                if attributes:
+                    code = f'<span id="{name}">{code}</span><br/>`{hint}`'
+                values.append((code, self.prose(text, entry.key)))
+            yield table((label, "Description"), values)
+        if doc.notes:
+            yield self.prose(doc.notes, entry.key)
+        if doc.returns:
+            yield "**Returns** " + self.prose(doc.returns, entry.key)
+        if key in RESULTS and not result:
+            yield f"**Returns** `{RESULTS[key]}`"
+        elif not result and not attributes and not doc.returns and (
+            key != entry.key or isinstance(entry.node, ast.FunctionDef)
+        ):
+            raise ValueError(f"Missing result type or description for {key}")
+        if key in NOTES and key != entry.key:
+            yield NOTES[key]
+        hints = [hint for _, hint, _ in params] + [result or RESULTS.get(key, "")]
+        types = dict.fromkeys(re.findall(r"\b(?:\w+\.)?[A-Z]\w*", " ".join(hints)))
+        links = [f"[`{t}`]({self.links[t]})" for t in types if t in self.links and self.links[t] != f"/{entry.slug}/"]
+        if links:
+            yield "Related types · " + " · ".join(links)
+
+    def member(self, entry, node):
+        key = f"{entry.key}.{node.name}"
+        doc = describe(node, key)
+        yield f"### {node.name}"
+        yield self.prose(doc.intro, entry.key)
+        result = annotation(node.returns)
+        if any(ast.unparse(d) == "property" for d in node.decorator_list):
+            hint = result or RESULTS[key]
+            output = f"[`{hint}`]({self.links[hint]})" if hint in self.links else f"`{hint}`"
+            yield f"Property · {output} · {self.source_link(entry, node)}"
+            return
+        params = list(arguments(node))
+        yield signature(f"{entry.node.name}.{node.name}", params, result)
+        yield from self.details(entry, key, doc, params, result)
+        yield self.source_link(entry, node)
+
+    def class_details(self, entry, doc):
+        node = entry.node
+        if any(ast.unparse(base) == "Enum" for base in node.bases):
+            values = []
+            for item in node.body:
+                if isinstance(item, ast.Assign):
+                    name = ast.unparse(item.targets[0])
+                    values.append((f'<span id="{name.lower()}">`{node.name}.{name}`</span>', f"`{ast.unparse(item.value)}`"))
+            yield table(("Member", "Value"), values)
+        methods = {item.name: item for item in node.body if isinstance(item, ast.FunctionDef)}
+        init = methods.get("__init__")
+        data_fields = list(fields(node))
+        if init or data_fields:
+            protocol = any(ast.unparse(base) == "Protocol" for base in node.bases)
+            params = list(arguments(init)) if init else [(n, t, d) for n, t, d, include in data_fields if include]
+            collapse = entry.key in {"Dataset", "Model", "TrainingResult"}
+            if collapse:
+                yield "<details>\n<summary>Constructor signature</summary>"
+            if not protocol:
+                yield signature(node.name, params, "")
+            if collapse and not init:
+                yield "</details>"
+            params.extend((n, t, d) for n, t, d, include in data_fields if not include)
+            yield from self.details(entry, entry.key, doc, params, "", attributes=bool(data_fields))
+            if collapse and init:
+                yield "</details>"
+        public = {key: value for key, value in methods.items() if not key.startswith("_")}
+        for guide, names in SECTIONS.get(entry.key, {}).items():
+            members = [public.pop(name) for name in names.split() if name in public]
+            if members:
+                yield "## " + GUIDES[guide][0]
+                yield f"Read the guide · {guide_link(guide)}"
+                for member in members:
+                    yield from self.member(entry, member)
+        if public:
+            yield "## Members"
+            for member in public.values():
+                yield from self.member(entry, member)
+
+    def page(self, entry, guide):
+        node, key = entry.node, entry.key
+        doc = describe(node, key)
+        yield frontmatter(key, doc.intro)
+        yield self.prose(doc.intro, key)
+        scope, _, name = key.rpartition(".")
+        module_name = f"{PACKAGE}.{scope}" if scope else PACKAGE
+        yield f"```python\nfrom {module_name} import {name}\n```"
+        if entry.aliases:
+            yield "Also available as " + ", ".join(f"`{PACKAGE}.{alias}`" for alias in entry.aliases) + "."
+        yield f"{guide_link(guide)} · {self.source_link(entry, node)}"
+        if key in NOTES:
+            yield NOTES[key]
+        if isinstance(node, ast.ClassDef):
+            yield from self.class_details(entry, doc)
+        elif isinstance(node, ast.FunctionDef):
+            params, result = list(arguments(node)), annotation(node.returns)
+            yield signature(name, params, result)
+            yield from self.details(entry, key, doc, params, result)
+        elif isinstance(node, ast.Assign):
+            yield f"```python\n{ast.unparse(node)}\n```"
+        elif key == "__version__":
+            yield "Type · `str`"
+        else:
+            raise ValueError(f"Unsupported export {key}")
+
+    def render(self):
+        pages, groups = {}, {}
+        for guide, (_, keys) in GUIDES.items():
+            group = guide.split("/")[0].capitalize()
+            if group == "Loading":
+                group = "Loading / Validation"
+            for key in keys.split():
+                if key not in self.entries:
+                    continue
+                entry = self.entries[key]
+                if entry.slug in pages:
+                    raise ValueError(f"Duplicate API page {entry.slug}")
+                groups.setdefault(group, []).append(entry)
+                pages[entry.slug] = "\n\n".join(part for part in self.page(entry, guide) if part) + "\n"
+        missing = set(self.entries) - {entry.key for group in groups.values() for entry in group}
+        if missing:
+            raise ValueError(f"Assign these new public exports to a guide in GUIDES: {sorted(missing)}")
+        sidebar = []
+        index = [frontmatter("API reference", "Browse every public dataset-fixer import by task."),
+                 "Start with [Dataset.open](/api/dataset/#open) to load data, [train](/api/train/) to fit a model "
+                 "or [Model.predict](/api/model/#predict) to run inference. Each entry links to its Python source."]
+        for title, group in groups.items():
+            index.append(f"## {title}")
+            index.append(table(("Python API", "Purpose"), [
+                (f"[`{entry.key}`](/" + entry.slug + "/)", self.prose(
+                    describe(entry.node, entry.key).intro.splitlines()[0], entry.key))
+                for entry in group
+            ]))
+            sidebar.append({"label": title, "items": [{"label": e.key, "slug": e.slug} for e in group]})
+        pages["api/index"] = "\n\n".join(index) + "\n"
+        files = {CONTENT / (slug + ".md"): body for slug, body in pages.items()}
+        files[SIDEBAR] = json.dumps(sidebar, indent=2) + "\n"
+        return files
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="Fail if any API page or the sidebar needs regeneration.")
+    args = parser.parse_args()
+    revision = os.environ.get("DOCS_REVISION") or subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=SRC, text=True).strip()
+    entries = inventory()
+    files = Reference(entries, revision).render()
+    stale = set((CONTENT / "api").rglob("*.md")) - files.keys()
+    changed = {path for path, text in files.items() if not path.exists() or path.read_text(encoding="utf-8") != text}
+    if args.check and (stale or changed):
+        raise SystemExit(f"Run generate_api.py to refresh {len(stale | changed)} out-of-date reference files")
+    for path in changed:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(files[path], encoding="utf-8")
+    for path in stale:
+        path.unlink()
+    print(f"API reference covers {len(entries)} entries and {sum(len(e.aliases) for e in entries.values())} aliases.")
+
+
+if __name__ == "__main__":
+    main()

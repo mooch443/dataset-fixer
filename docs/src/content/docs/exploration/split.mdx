@@ -1,0 +1,46 @@
+---
+title: "Splitting and balancing"
+description: "Prevent data leakage and control how frequently classes appear in training."
+---
+
+import Example from '../../../components/Example.astro';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Decide which samples must stay together before choosing ratios. Two frames from the same burst can make validation look much easier if the model saw the adjacent frame during training.
+
+## Keep groups together
+
+Here the parent folder identifies an example pair. In your own dataset choose a stable key for each recording, camera or individual. A folder containing a whole class would keep that class in only one split.
+
+<Example name="data/split" live />
+
+Both `80/20` and `0.8/0.2` give the same target. Whole groups may make the requested split impossible to achieve exactly. Use `assign` to reserve specific groups. Set `classes_must_appear_in=("train", "val")` if every observed class must appear on both sides. Impossible coverage raises an error.
+
+A grouped export checks isolation over the whole current dataset, even when you export a subset. Missing group identifiers or a group spanning multiple splits stop the export. For a successful [split](/api/dataset/#split), check `audits.split_group_audit` in `reports/dataset-info.json` for group counts and sizes.
+
+<details>
+<summary>Move whole groups after splitting</summary>
+
+Use [`move_n_groups`](/api/dataset/#move_n_groups) with a fixed seed to reserve exactly `n` groups from a split. To reserve every recording containing a rare class, use [`move_images_with_classes`](/api/dataset/#move_images_with_classes). Its `source_splits` setting limits which images trigger a move. Every other image with a matching group key follows, even from another split.
+</details>
+
+## Control the training distribution
+
+<Tabs syncKey="task">
+  <TabItem label="Detection">
+    Count each image once for each class it contains. The sample has four images per class. This example keeps three.
+
+    <Example name="data/balance" />
+
+    The same operation applies to other vector labels. By default, the exporter copies whole images with all their labels to match the largest class in each selected split. Use `target="min"` to downsample. If every rare-class image also contains the largest class, copying it increases both counts and balancing can fail. [`rebalance_empty`](/api/dataset/#rebalance_empty) caps backgrounds without duplicating them.
+  </TabItem>
+  <TabItem label="Identification">
+    An identity split operates on metadata. Group by clip to keep adjacent frames together. Then set a sampling policy for training epochs without writing duplicate crops.
+
+    <Example name="data/sampling" />
+
+    Use [`holdout`](/api/dataset/#holdout) for an explicit clip or [`limit_coverage`](/api/dataset/#limit_coverage) to bound observations.
+  </TabItem>
+</Tabs>
+
+For semantic segmentation, split the original vector data before [exporting masks](/exploration/export/).

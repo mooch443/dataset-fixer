@@ -1,0 +1,47 @@
+---
+title: "Visualizing predictions"
+description: "Compare model outputs and inspect individual identification errors."
+---
+
+import Example from '../../../components/Example.astro';
+import Figure from '../../../components/Figure.astro';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+After [making predictions](/inference/predict/), use [`PredictionResult.visualize`](/api/predictionresult/#visualize) to render saved outputs without another inference pass.
+
+<Example name="models/plot" />
+
+Use `samples=None` to show every prediction in the result. For a large validation set, [sample the input](/exploration/inspect/) before inference to limit the number of images processed. With `zoom=True`, the crop includes both predictions and annotations, so even a distant false positive stays visible. Empty pairs retain the full frame.
+
+## Inspect a validation frame
+
+These examples come from the short [training runs](/training/train/). They show how to read the output, including missing predictions and incorrect matches. They are unsuitable for ranking architectures.
+
+<Tabs syncKey="task">
+  <TabItem label="Detection">
+    <Figure name="models/yolo-detect" alt="YOLO validation example">YOLO · detection</Figure>
+    <Figure name="models/rfdetr-detect" alt="RF-DETR validation example">RF-DETR · detection</Figure>
+  </TabItem>
+  <TabItem label="Instance segmentation">
+    <Figure name="models/yolo-segment" alt="YOLO segmentation result">YOLO · instances</Figure>
+    <Figure name="models/rfdetr-segment" alt="RF-DETR segmentation result">RF-DETR · instances</Figure>
+  </TabItem>
+  <TabItem label="Semantic segmentation">
+    <Figure name="models/yolo-semantic_segment" alt="Predicted foreground after a short YOLO run">YOLO · foreground</Figure>
+    <Figure name="models/nnunet-semantic_segment" alt="Foreground predicted on a short CPU training run">nnU-Net · foreground</Figure>
+  </TabItem>
+  <TabItem label="Pose">
+    <Figure name="models/yolo-pose" alt="YOLO pose result">YOLO · pose</Figure>
+    <Figure name="models/rfdetr-pose" alt="RF-DETR pose result">RF-DETR · pose</Figure>
+  </TabItem>
+  <TabItem label="POLO">
+    <Figure name="models/yolo-polo" alt="Point localization result">POLO · points</Figure>
+  </TabItem>
+  <TabItem label="Identification">
+    <Figure name="models/id-id" alt="Identity query after a single epoch">Identification · check the predicted identity against the reference.</Figure>
+  </TabItem>
+</Tabs>
+
+## Inspect an identity
+
+Use [`Gallery.visualize`](/api/id/gallery/#visualize) to check which images represent each individual. [`id.visualize_attention`](/api/id/visualize_attention/) shows where an encoder responds and [`id.explain_markings`](/api/id/explain_markings/) helps investigate markings. Check repeated queries from other clips before interpreting a pattern as stable.

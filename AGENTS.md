@@ -8,3 +8,8 @@
 - Prefer one canonical implementation per concept. Before adding code, search for an existing model, view, controller, helper, renderer, validator, serializer, or layout engine that can be reused or generalized; use thin adapters at domain boundaries instead of duplicating the implementation.
 - Keep domain preparation, orchestration, and presentation separated in an MVC-like structure. Prefer cohesive configuration objects over long or growing parameter lists. Refactors should normally reduce or roughly preserve production-code size; any material growth must represent genuinely new behavior, not parallel abstractions.
 - After changing visualization code, render representative outputs and inspect the resulting pixels for alignment, clipping, legibility, and overlap before considering the change complete. Specification-only tests are not sufficient visual verification.
+
+## Documentation examples
+
+- Cover every applicable model family and task with each example. Show shared code once and use synchronized inline tabs only when code, configuration, input requirements or interpretation differ. Never split pages solely by task or model family.
+- Keep executable examples in the documentation's shared example sources. Every example and applicable variant must run in release CI, including inline browser examples. A skipped, mocked or failing required example blocks release readiness.
