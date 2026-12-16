@@ -3,10 +3,12 @@ import json
 import zipfile
 
 import numpy as np
+import pytest
 from openpyxl import Workbook
 from IPython.core.inputtransformer2 import TransformerManager
 
 
+pytestmark = pytest.mark.notebook
 NOTEBOOK = Path(__file__).resolve().parents[1] / "notebooks" / "wolves_identity_colab.ipynb"
 
 
@@ -20,7 +22,6 @@ def test_wolf_notebook_cells_compile_and_have_no_outputs():
 
 
 def test_notebook_extracts_wrapped_npzs_and_keeps_every_identity_known(tmp_path, monkeypatch):
-    import pytest
     from IPython.core.interactiveshell import InteractiveShell
 
     pytest.importorskip("mmnpz")

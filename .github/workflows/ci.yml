@@ -34,7 +34,7 @@ jobs:
       - name: Install package and test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --editable ".[test]"
+          python -m pip install --editable ".[test,id]"
 
       - name: Run tests
         env:
@@ -58,7 +58,7 @@ jobs:
       - name: Install complete runtime
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --editable ".[test]"
+          python -m pip install --editable ".[test,id]"
 
       - name: Run tests with complete runtime installed
         env:

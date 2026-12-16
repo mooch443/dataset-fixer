@@ -5,6 +5,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT = PROJECT_ROOT / "src" / "dataset_fixer"
@@ -56,6 +58,7 @@ def test_model_identity_and_slug_helpers_have_one_canonical_definition() -> None
     assert not problems, "\n".join(problems)
 
 
+@pytest.mark.notebook
 def test_notebooks_do_not_reimplement_model_identity_or_slug_helpers() -> None:
     problems: list[str] = []
     for path in (PROJECT_ROOT / "notebooks").glob("*.ipynb"):

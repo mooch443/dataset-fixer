@@ -3,9 +3,11 @@ import ast
 import json
 from pathlib import Path
 
+import pytest
 from IPython.core.inputtransformer2 import TransformerManager
 
 
+@pytest.mark.notebook
 def test_minimal_notebook_cells_compile_without_embedded_utilities():
     path = Path(__file__).parents[1] / "notebooks/rfdetr_pose_train_dataset_fixer.ipynb"
     notebook = json.loads(path.read_text())

@@ -101,11 +101,16 @@ def test_invalid_worker_counts_fail_before_writing(tmp_path, workers):
 
 
 @pytest.mark.parametrize("normalization", ["posture", "none"])
-def test_identity_workers_preserve_jitter_and_tracklet_breaks(tmp_path, normalization):
-    scenes = generate(tmp_path, "scenes", clips=2, frames_per_clip=5, individual_scale=.35, augmentations=[])
-    for sample in scenes._samples:
-        if sample.frame_index == 2:
-            sample.provenance["synthetic"]["observations"][0]["usable"] = False
+def test_identity_workers_preserve_jitter_and_tracklet_breaks(tmp_path, normalization, monkeypatch):
+    # Tracklet IDs are assigned when rendering the scene, before extracting crops.
+    class CrossBorder(synthetic.Trajectory):
+        def advance(self):
+            super().advance()
+            self.position[0] = 0 if self.frame == 2 else self.settings.size[0] / 2
+
+    monkeypatch.setattr(synthetic, "Trajectory", CrossBorder)
+    scenes = generate(tmp_path, "scenes", individuals=1, clips=2, frames_per_clip=5,
+                      individual_scale=.35, augmentations=[])
     serial = synthetic.identity(scenes, normalization=normalization, destination=tmp_path / "serial")
     parallel = synthetic.identity(scenes, normalization=normalization, workers=8, destination=tmp_path / "parallel")
     assert serial.manifest["settings"] == parallel.manifest["settings"]
@@ -114,7 +119,7 @@ def test_identity_workers_preserve_jitter_and_tracklet_breaks(tmp_path, normaliz
         assert a.image_path.read_bytes() == b.image_path.read_bytes()
     frame = index_of(parallel).frame
     selected = frame.loc[frame.identity_id == "individual-0000"]
-    assert not (selected.frame_index == 2).any()
+    assert selected.groupby("clip_id").frame_index.apply(list).tolist() == [[0, 1, 3, 4]] * 2
     assert selected.groupby("clip_id").tracklet_id.nunique().tolist() == [2, 2]
 
 

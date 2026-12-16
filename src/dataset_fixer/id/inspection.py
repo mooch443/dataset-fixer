@@ -108,12 +108,23 @@ def _identity_panel(pixels, metadata, options):
     return VisualizationPanel("", pixels, footer=footer, heading=alt.vconcat(*headings, spacing=0))
 
 
+def _attention_colors(scaled):
+    # ColorBrewer RdBu, reversed so positive evidence is red. Keep the 256 display levels.
+    stops = np.array([
+        (5, 48, 97), (33, 102, 172), (67, 147, 195), (146, 197, 222), (209, 229, 240),
+        (247, 247, 247),
+        (253, 219, 199), (244, 165, 130), (214, 96, 77), (178, 24, 43), (103, 0, 31),
+    ]) / 255
+    levels = np.linspace(0, len(stops) - 1, 256)
+    colors = np.column_stack([np.interp(levels, np.arange(len(stops)), channel) for channel in stops.T])
+    return colors[np.clip((scaled + 1) * 128, 0, 255).astype(np.uint8)]
+
+
 def _attention_item(sample, rgb, heat, metadata, bound, options):
-    from matplotlib import colormaps
     from ..visualization import VisualizationItem, VisualizationPanel
 
     scaled = heat / max(bound, 1e-12)
-    colors = colormaps["RdBu_r"]((scaled + 1) / 2)[..., :3]
+    colors = _attention_colors(scaled)
     alpha = np.abs(scaled)[..., None] * .65
     overlay = ((rgb * (1 - alpha) + colors * alpha) * 255).astype(np.uint8)
     panel = _identity_panel(overlay, metadata, options)

@@ -71,5 +71,6 @@ fallback_version = "0.1.0"
 write_to = "src/dataset_fixer/_version.py"
 
 [tool.pytest.ini_options]
-addopts = "-ra"
+addopts = "-ra -m 'not notebook'"
+markers = ["notebook: opt-in checks of the repository's example notebooks"]
 testpaths = ["tests"]
