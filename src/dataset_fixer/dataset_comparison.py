@@ -351,7 +351,6 @@ def _profile_chart(states: tuple[DatasetReportState, ...]) -> alt.TopLevelMixin:
 
     composition_chart = alt.Chart(chart_data(composition)).mark_bar().encode(
         x=alt.X("split_label:N", sort=split_label_order, title="split", axis=_horizontal_axis()),
-        xOffset=alt.XOffset("dataset:N", sort=dataset_order),
         y=alt.Y("images:Q", title="images", stack="zero"),
         color=alt.Color(
             "kind:N", sort=["annotated", "background"],
@@ -379,7 +378,7 @@ def _profile_chart(states: tuple[DatasetReportState, ...]) -> alt.TopLevelMixin:
         )
     charts: list[alt.TopLevelMixin] = [
         alt.hconcat(pixels_chart, split_panel("images", "Images per split"), split_panel("annotations", "Annotated objects per split"), spacing=34),
-        alt.hconcat(*lower, spacing=34),
+        alt.hconcat(*lower, spacing=34).resolve_scale(color="independent"),
     ]
     title = " vs ".join(dataset_order)
     return alt.vconcat(*charts, spacing=38).properties(
@@ -387,7 +386,7 @@ def _profile_chart(states: tuple[DatasetReportState, ...]) -> alt.TopLevelMixin:
             f"{state.name}: task={state.task}, format={state.format_name}, classes={len(state.classes)}"
             for state in states
         ])
-    ).resolve_scale(color="independent")
+    ).resolve_scale(color="independent", xOffset="independent")
 
 
 def _class_profile(states: tuple[DatasetReportState, ...]) -> pd.DataFrame:

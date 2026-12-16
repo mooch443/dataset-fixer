@@ -250,7 +250,10 @@ def test_public_dataset_comparison_reuses_transaction_report_and_visual_options(
     assert any(candidate.location in path.parents for path in seen)
 
 
-def test_comparison_profile_keeps_pixel_split_and_annotation_statistics() -> None:
+def test_comparison_profile_keeps_pixel_split_and_annotation_statistics(tmp_path: Path) -> None:
+    from dataclasses import replace
+    from xml.etree import ElementTree
+
     from dataset_fixer.dataset_comparison import DatasetReportState, _profile_chart
 
     state = DatasetReportState(
@@ -261,7 +264,8 @@ def test_comparison_profile_keeps_pixel_split_and_annotation_statistics() -> Non
             "output_has_labels": True, "class_counts": {0: 2},
         },),
     )
-    chart = _profile_chart((state,)).to_dict()
+    profile = _profile_chart((state, replace(state, name="export")))
+    chart = profile.to_dict()
     specification = json.dumps(chart)
 
     assert "Image-pixel distribution" in specification
@@ -273,6 +277,18 @@ def test_comparison_profile_keeps_pixel_split_and_annotation_statistics() -> Non
     assert len(chart["vconcat"][1]["hconcat"]) == 2
     assert '"labelAngle": 0' in specification
     assert "split(datum.label, '\\\\n')" in specification
+    assert chart["resolve"]["scale"]["xOffset"] == "independent"
+    assert "xOffset" not in chart["vconcat"][1]["hconcat"][0]["encoding"]
+
+    output = tmp_path / "profile.svg"
+    profile.save(output)
+    class_bars = [
+        mark for mark in ElementTree.parse(output).iter()
+        if mark.get("aria-roledescription") == "bar" and "class: object" in mark.get("aria-label", "")
+    ]
+    assert len(class_bars) == 2
+    assert all(mark.get("fill") not in (None, "none", "transparent") for mark in class_bars)
+    assert class_bars[0].get("fill") != class_bars[1].get("fill")
 
 
 def test_label_position_heatmaps_preserve_coordinate_frame_aspect_ratio() -> None:
