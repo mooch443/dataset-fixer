@@ -1,56 +1,53 @@
 ---
 title: "Transformations and tiling"
-description: "Preserve annotations while cropping, editing classes and augmenting data."
+description: "Plan image tiles and augment labeled training photos."
 ---
 
 import Example from '../../../components/Example.astro';
+import Figure from '../../../components/Figure.astro';
 import { Tabs, TabItem } from '@astrojs/starlight/components';
-
-Each transformation returns a new [plan](/exploration/inspect/#views-and-plans). Keep the source around so you can compare two strategies without reading it twice.
 
 ## Plan a grid
 
-Try changing `overlap` to `0.5`. The plan records the fraction of a tile shared with its neighbor. It doesn't render the crops yet.
+Plan a [grid](/api/dataset/#tile-mode) over the [camera-trap photos](/loading/open/#sample-data). The output says `pending export` because the plan leaves the original photos intact.
 
 <Example name="data/tile" live />
 
-A grid uses fixed-size windows. `negative_tiles="none"` removes background tiles. A numeric value sets the desired background fraction of the full output, including small images that pass through unchanged.
+[`Dataset.tile`](/api/dataset/#tile) adds a grid of [256-pixel squares](/api/dataset/#tile-tile_size) to the plan. The last entry in [`planned.history`](/api/dataset/#history) shows the tile size and overlap. The [overlap](/api/dataset/#tile-overlap) of `0.25` gives a 64-pixel overlap between regular grid positions. Try `0.5` for 128 pixels. [`negative_tiles="none"`](/api/dataset/#tile-negative_tiles) leaves out empty crops.
+
+## Check the cropped labels
+
+Export the grid and [draw the labels](/api/dataset/#visualize) on three crops. The detection example uses the [12 sample photos](/loading/open/#sample-data). For the other tasks, [generate two short clips](/api/synthetic/generate/) of the same three animals so you can compare outlines, keypoints and circles at the same edges.
+
+<Example name="data/tiles" />
+
+The script [writes YOLO labels](/api/dataset/#export-format) and [reopens](/api/dataset/#open) each clip dataset from its [YAML file](/api/dataset/#data_yaml). Only the outlines need [`allow_lossy=True`](/api/dataset/#export-allow_lossy) because the polygons can simplify the original shapes.
+
+Counting the [exported tiles](/api/datasettrace/#tiles) gives 35 crops for the photographs and 16 for each type of clip label. Change the [visualization seed](/api/dataset/#visualize-seed) to inspect another set of three crops.
 
 <Tabs syncKey="task">
   <TabItem label="Detection">
-    Boxes can be clipped at a window edge. Set `min_area_ratio` to control how much of an instance must remain.
+    <Figure name="data/tiles-detect" alt="Two overlapping views of a bird followed by a lizard">The first two crops show the same bird. Its head falls outside the first box. The next tile starts 192 pixels farther right, so the head is visible and the tail is clipped.</Figure>
   </TabItem>
   <TabItem label="Instance segmentation">
-    A cut can disconnect a polygon. For coverage crops, `allow_lossy=False` resamples unsafe cuts. With explicit loss allowed, only the largest representable polygon may survive.
+    <Figure name="data/tiles-segment" alt="Magenta outlines clipped at the left and bottom edges of the third crop">In the third crop, follow the outlines along the left and bottom edges. A narrow piece of one animal remains on the left. The lower animal’s outline ends at the edge.</Figure>
   </TabItem>
   <TabItem label="Pose">
-    Inspect keypoint visibility after clipping. Use [pose plots](/plotting/style/) to check the skeleton and visible points.
+    The [point colors](/api/markerstyle/#keypoint_colors) distinguish heads in yellow from tails in cyan.
+
+    <Figure name="data/tiles-pose" alt="Head and tail keypoints in the same three crops">In the third crop, only the head remains at the left edge and only the tail remains at the bottom. Look for a line between the points when both are visible.</Figure>
   </TabItem>
   <TabItem label="POLO">
-    The complete circle must fit inside the window. Choose a tile size that can accommodate the largest class diameter.
+    <Figure name="data/tiles-polo" alt="Point circles over the three crops with just one full circle in the last crop">Only the top animal keeps its circle in the last crop. The circles at the left and bottom would extend outside the tile. Try a larger tile to keep more full circles.</Figure>
   </TabItem>
 </Tabs>
 
-## Cover sparse objects
+## Augment the training set
 
-Choose `mode="coverage"` to draw crops around objects. Control zoom with `scale_range` and balance crowded and sparse regions with `target_appearances_per_object` and `sparse_appearances_per_object`. Equal targets request uniform coverage. A `background_filter` examines the final RGB background candidate. Synthetic padding never counts as source pixels.
-
-Use `allow_lossy="not_focal"` to protect the focal annotation while permitting some loss at the edges. A clipped neighbor still needs its own complete appearance. Review the [coverage parameters](/api/dataset/#tile) and the exported audit before training.
-
-<details>
-<summary>Control background counts, transforms and failed crops</summary>
-
-- `background_ratio` defaults to 10% of all output images in each selected split. A fixed target must be achievable. To vary the policy, supply a mapping for every selected split. Within that mapping, `[0.1, 0.2]` aims for 20% and accepts as little as 10%, while `None` approximates the input fraction.
-- `crop_transforms` applies a fresh transform to the full training image and its labels before selecting each crop. Validation requires `augment_val=True` and can use separate `val_crop_transforms`. Test images stay unaugmented.
-- If a square cannot contain the label, strict coverage can fit the whole source into a padded tile. For unrepresentable geometry, `errors="skip"` resamples coverage crops or omits affected grid windows.
-</details>
-
-## Edit classes and augment
-
-[`rename_classes`](/api/dataset/#rename_classes) preserves IDs and geometry. [`remove_classes`](/api/dataset/#remove_classes) removes labels and compacts the remaining IDs. Use `merge_into` to reassign annotations, `drop_empty_images=True` to discard empty results or `drop_containing_images=True` to exclude even mixed-class images containing the selected class.
-
-This local example keeps each original and adds a copy with a possible horizontal flip and a seeded change in brightness and contrast.
+[Keep the original photos](/api/dataset/#augment-include_original) and add [one copy of each](/api/dataset/#augment-copies) to the [training split](/api/dataset/#augment-splits). Each copy flips horizontally and gets a random change in brightness and contrast.
 
 <Example name="data/augment" />
 
-Use simple polygons for augmentation. Resampling a complex mask can introduce self-intersections that fail validation. Leave annotation processors to [`augment`](/api/dataset/#augment). Horizontal flips use `flip_idx` for pose keypoints. Keep the output in RGB `uint8` so it can be written as an image. For transformations sampled each epoch, use [training augmentations](/training/configure/).
+The [exported dataset](/api/dataset/#export) in `augmented` contains 24 photos, eight of each class. Check that the box has moved with the bird.
+
+<Figure name="data/augment" alt="An original bird photo and its flipped copy with matching bounding boxes">In the original, the bird faces right. In the copy labeled `__aug-001`, it faces left and the orange box still encloses its tail.</Figure>

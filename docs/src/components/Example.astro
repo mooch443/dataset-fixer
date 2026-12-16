@@ -1,12 +1,23 @@
 ---
 import { Code } from '@astrojs/starlight/components';
+import { readFileSync } from 'node:fs';
+import previews from '../../outputs.json';
+import programs from '../../.generated/examples.json';
 import release from '../../.generated/release.json';
 
 const snippets = import.meta.glob('/examples/**/*.py', { eager: true, query: '?raw', import: 'default' });
-const outputs = import.meta.glob('/examples/**/*.txt', { eager: true, query: '?raw', import: 'default' });
-const { name, live = false } = Astro.props;
+const outputs: Record<string, string> = process.env.FIXER_DOCS_PREVIEWS
+  ? JSON.parse(readFileSync(process.env.FIXER_DOCS_PREVIEWS, 'utf8')) : previews;
+const { name, live = false, apiKey } = Astro.props;
+const program = programs[name as keyof typeof programs];
+const download = `/examples/${apiKey ?? name.replace('/', '-')}.py`;
+const ownModel = ['models/local', 'models/reopen', 'models/predict_files'].includes(name);
+const { photos, trained } = program;
+const backend = {id: 'Identification', rfdetr: 'RF-DETR', nnunet: 'nnU-Net', yolo: 'YOLO'}[program.backend];
 const code = snippets[`/examples/${name}.py`] as string;
-const sample = (outputs[`/examples/${name}.txt`] as string | undefined)?.trimEnd();
+const sample = outputs[name];
+const annotations = name === 'data/visualize' && '/figures/data/annotations.png';
+const overview = name === 'data/open' && '/figures/data/overview.png';
 if (!code) throw new Error(`Unknown documentation example: ${name}`);
 ---
 <div data-example={name}>
@@ -18,23 +29,101 @@ if (!code) throw new Error(`Unknown documentation example: ${name}`);
         <button data-reset>Reset</button>
         <button data-run disabled>▶ Run</button>
       </div>
-      <textarea aria-label={`Edit ${name.split('/').pop()} example`} spellcheck="false"
-        rows={code.trimEnd().split('\n').length} set:text={code.trimEnd()}></textarea>
-      <pre aria-live="polite" data-pagefind-ignore data-status="sample" hidden={!sample} set:text={sample}></pre>
+      <div class="program">
+        <div>
+          <textarea aria-label={`Edit ${name.split('/').pop()} example`} spellcheck="false"
+            rows={code.trimEnd().split('\n').length} set:text={code.trimEnd()}></textarea>
+          <pre aria-live="polite" data-pagefind-ignore data-status="sample" hidden={!sample} set:text={sample}></pre>
+        </div>
+        {overview && <a class="report" href={overview} target="_blank" rel="noopener">
+          <img src={overview} width="2400" height="2126" alt="Annotated camera-trap frames and counts for 12 photos, four per class" />
+          <span>Open full-size report ↗</span>
+        </a>}
+      </div>
+      <div class="plots" aria-label="Generated plots" data-pagefind-ignore hidden={!annotations}>
+        {annotations && <figure>
+          <a href={annotations} target="_blank" rel="noopener">
+            <img src={annotations} alt="Twelve labeled training photos of birds, frogs and lizards" width="1828" height="3008" loading="lazy" />
+          </a>
+          <figcaption>
+            <a href={annotations} target="_blank" rel="noopener">Open full-size plot ↗</a>
+            <a download href={annotations}>Download PNG ↓</a>
+          </figcaption>
+        </figure>}
+      </div>
       <div class="info">
         <span>Runs in your browser · ~42 MB first run</span>
+        <a download href={download}>Download script ↓</a>
         <a download href="/data/animals.zip">Download dataset ↓</a>
       </div>
     </div>
-    : <Code code={code.trimEnd()} lang="python" wrap />
+    : <div class="native-example">
+        <div class:list={['operation', {dependent: program.setup}]}>
+          <Code code={code.trimEnd()} lang="python" wrap />
+        </div>
+        {sample && <pre class="sample-text" data-pagefind-ignore tabindex="0" set:text={sample}></pre>}
+        <div class="example-actions" data-pagefind-ignore>
+          <div class="script-tools">
+            {ownModel && <button type="button" data-copy-code={code} aria-live="polite">Copy code</button>}
+            <button type="button" data-copy-script aria-live="polite">
+              {ownModel ? 'Copy sample script' : 'Copy complete script'}
+            </button>
+            <a download href={download}>Download {ownModel ? 'sample ' : ''}script</a>
+            {photos && <a download href="/data/animals.zip">Download photos</a>}
+          </div>
+          {photos && <p>Extract the photos so <code>animals/data.yaml</code> is in your working directory.</p>}
+          {trained && <p>
+            {ownModel ? 'Need sample files? The sample script' : 'The complete script'} trains
+            {program.task === 'polo' ? <> with the <a href="/training/train/#point-localization">POLO fork</a></>
+              : <> with <a href="/training/train/#install-the-backend">{backend}</a></>} on synthetic clips in a new folder.
+          </p>}
+          {!trained && program.task === 'id' && <p>Use the <a href="/training/train/#install-the-backend">Identification installation</a>.</p>}
+          <details>
+            <summary>{ownModel ? 'View sample script' : 'View complete script'}</summary>
+            <pre tabindex="0"><code set:text={program.script}></code></pre>
+          </details>
+        </div>
+      </div>
   }
 </div>
 
 <script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-script], [data-copy-code]')) {
+    const card = button.closest('.native-example')!;
+    const label = button.textContent;
+    button.addEventListener('click', async () => {
+      const code = card.querySelector(button.hasAttribute('data-copy-code') ? '.operation pre code' : 'details pre code')!;
+      try {
+        await navigator.clipboard.writeText(button.dataset.copyCode ?? code.textContent!);
+        button.textContent = 'Copied ✓';
+      } catch {
+        if (button.hasAttribute('data-copy-script')) card.querySelector('details')!.open = true;
+        window.getSelection()?.selectAllChildren(code);
+        button.textContent = 'Code selected';
+      }
+      window.setTimeout(() => { button.textContent = label; }, 2200);
+    });
+  }
   if (document.querySelector('.live')) import('../editor');
 </script>
 
 <style is:global>
+  .native-example .sample-text { max-height:30rem; overflow:auto; }
+  .native-example .dependent .copy { display:none; }
+  .native-example .script-tools { display:flex; flex-wrap:wrap; gap:.3rem 1rem; align-items:center; }
+  .native-example .script-tools button {
+    border:1px solid var(--sl-color-text-accent); border-radius:.3rem; padding:.22rem .65rem;
+    color:var(--sl-color-text-accent); background:transparent; font:inherit; font-weight:550; cursor:pointer;
+  }
+  .native-example [data-copy-code] + button { border-color:transparent; padding-inline:0; text-decoration:underline; }
+  .native-example .script-tools button:hover { background:var(--sl-color-accent-low); }
+  .native-example .example-actions :is(a, button, code) { margin:0; }
+  .native-example .example-actions p { color:var(--sl-color-gray-2); margin-block:.45rem; }
+  .native-example .example-actions details { margin-top:.5rem; border:0; padding:0; }
+  .native-example .example-actions summary { padding:0; cursor:pointer; font-size:.9rem; }
+  .native-example .example-actions pre { background:var(--fb-code-block-bg-color); padding:1rem;
+    margin-top:.5rem; overflow:auto; max-height:32rem; border-radius:.35rem; font:.85rem/1.6 var(--sl-font-mono); }
+  .native-example .example-actions pre code { background:transparent; padding:0; font:inherit; }
   .live {
     border: 1px solid var(--sl-color-gray-5); overflow:hidden; border-radius:.6rem;
     background:var(--fb-code-block-bg-color);
@@ -44,6 +133,21 @@ if (!code) throw new Error(`Unknown documentation example: ${name}`);
     --keyword:#7f2eb2; --number:#ae461f; --string:#1e703b; --name:#0452a6;
   }
   .live :where(div, pre, textarea, span, button, a) { margin:0; }
+  .live { container-type:inline-size; }
+  .live .program { display:grid; grid-template-columns:minmax(0,1fr); }
+  .live .program > div { min-width:0; }
+  .live .report { display:flex; flex-direction:column; justify-content:center;
+    background:var(--sl-color-bg); padding:.75rem; gap:.4rem; text-decoration:none; }
+  .live .report img { width:100%; height:auto; border-radius:.3rem; margin:0; }
+  .live .report span { align-self:end; font-size:.8rem; }
+  .live .report:hover span { text-decoration:underline; }
+  @container (min-width: 42rem) {
+    .live .program:has(.report:not([hidden])) { grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); }
+    .live .program > div { display:flex; flex-direction:column; }
+    .live .program pre { flex:1; }
+  }
+  [data-example] pre.sample-text { margin-top:.5rem; padding:.9rem 1rem; border-left:2px solid var(--sl-color-text-accent);
+    white-space:pre-wrap; overflow-wrap:anywhere; background:var(--sl-color-bg-sidebar); font:.86rem/1.6 var(--sl-font-mono); }
   .live :is(.tools,.info) { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .85rem;
     background:var(--sl-color-bg-sidebar); padding:.55rem .95rem; font-size:.8rem; color:var(--sl-color-gray-2); }
   .live .tools span { font-family:var(--sl-font-mono); color:var(--sl-color-text-accent); margin-inline-end:auto; }
@@ -58,11 +162,16 @@ if (!code) throw new Error(`Unknown documentation example: ${name}`);
   .live .cm-content { caret-color:var(--sl-color-white); }
   .live .cm-cursor { border-color:var(--sl-color-white); }
   .live .cm-focused { outline:2px solid var(--sl-color-text-accent); outline-offset:-2px; }
+  .live .plots { border-top:1px solid var(--sl-color-gray-5); padding:.85rem; }
+  .live .plots img { margin:0 auto; display:block; max-height:56rem; object-fit:contain; }
+  .live .plots figcaption { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.3rem; margin:.45rem 0 0; }
+  .live .plots figure { margin:0; }
+  .live .plots figure + figure { margin-top:1.2rem; }
   .live .info { justify-content:space-between; }
   .live pre { padding:.9rem 1rem; border-top:1px solid var(--sl-color-gray-5); white-space:pre-wrap;
     overflow-wrap:anywhere; max-height:21rem; background:var(--sl-color-bg); }
   .live pre[data-status=error] { color:var(--sl-color-red-high); }
-  .live pre[data-status=sample]::before { content:"Sample output"; display:block;
+  .native-example pre.sample-text::before, .live pre[data-status=sample]::before { content:"Sample output"; display:block;
     color:var(--sl-color-text-accent); margin-bottom:.4rem; font-size:.8rem; }
   .live [hidden] {display:none;}
 </style>

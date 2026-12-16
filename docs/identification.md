@@ -1,6 +1,6 @@
 # Individual identification
 
-Install `pip install 'dataset-fixer[id]'`. ID dependencies import lazily. Existing detection calls keep their defaults; the shared `TrainingConfig.augmentation_samples=12` also enables a startup augmentation grid for detection trainers (`0` disables it).
+Select **Identification** in [Install the backend](https://fixer.potoo.dev/training/train/#install-the-backend) for the release’s installation command. ID dependencies import lazily. Existing detection calls keep their defaults. The shared `TrainingConfig.augmentation_samples=12` also enables a startup augmentation grid for detection trainers (`0` disables it).
 
 One encoder and one enrollment gallery handle both closed and open queries. Training does not have an `open_set` flag. Closed queries choose an enrolled individual; open queries apply a rejection threshold to the same similarity scores. Protocol roles keep unknown and novel identities out of encoder training so those capabilities can be measured honestly.
 

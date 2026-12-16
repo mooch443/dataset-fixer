@@ -7,3 +7,5 @@ with df.TrainingSession(checkpointing=checkpointing) as session:
         protocol, backbone="resnet18", augmentations=[],
         config=replace(config, backend_options=options), session=session,
     )
+
+print(result.bundle.path)

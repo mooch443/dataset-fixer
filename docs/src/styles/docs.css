@@ -38,3 +38,31 @@ starlight-tabs .tablist-wrapper li.tab a[role=tab]:focus-visible {
   .site-title img { width:1.5rem; }
   .sl-markdown-content :is(td, th) { padding-inline:.45rem; }
 }
+
+.sl-markdown-content td > span[id] { scroll-margin-block-start: 9rem; }
+.sl-markdown-content tr:has(:target) { background:var(--sl-color-accent-low); }
+.sl-markdown-content .api-plot { display:block; margin-block:1rem; }
+.sl-markdown-content .api-plot img { display:block; max-height:26rem; object-fit:contain; }
+.sl-markdown-content a[download][href^="/examples/"] { font-size:.9rem; font-weight:550; }
+
+.sl-markdown-content .example-actions { font-size:.88rem; margin-block:.65rem 1.4rem; }
+.sl-markdown-content .example-actions p { margin-block:.2rem; }
+.sl-markdown-content .example-actions p + p { color:var(--sl-color-gray-2); }
+.sl-markdown-content td span[id] a { text-decoration:none; }
+.sl-markdown-content td span[id] a:hover { text-decoration:underline; }
+/* On phones put each parameter name above its description. */
+@media (max-width: 36rem) {
+  .sl-markdown-content table:has(td span[id]) :is(tbody,tr,td) { display:block; width:100%; }
+  .sl-markdown-content table:has(td span[id]) thead { display:none; }
+  .sl-markdown-content table:has(td span[id]) td:first-child { border-bottom:0; padding-bottom:.1rem; }
+  .sl-markdown-content table:has(td span[id]) td + td { padding-top:.1rem; }
+}
+
+/* Top-level links have the same emphasis as expandable documentation sections. */
+.sidebar-content ul.top-level > li > a.large {
+  font-size:var(--sl-text-base); font-weight:600; color:var(--sl-color-white);
+  padding-inline-start:calc(var(--sl-sidebar-item-padding-inline) / 2);
+}
+.sidebar-content ul.top-level > li > a.large:is(:hover, [aria-current]) {
+  color:var(--sl-color-text-accent);
+}

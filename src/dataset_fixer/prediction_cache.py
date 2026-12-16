@@ -14,8 +14,9 @@ import numpy as np
 from PIL import Image
 from tqdm.auto import tqdm
 
+from ._display import display_path
 from .errors import DatasetValidationError
-from .sources import cache_root as package_cache_root
+from .sources import cache_root as package_cache_root, filesystem_path
 from .utils import sha256_file, to_jsonable
 
 if TYPE_CHECKING:
@@ -50,7 +51,7 @@ class PredictionCache:
     """
 
     def __init__(self, location: str | Path) -> None:
-        self._location = Path(location).expanduser().resolve()
+        self._location = filesystem_path(location).resolve()
 
     @property
     def location(self) -> Path:
@@ -589,7 +590,7 @@ class PredictionCache:
         return True
 
     def __repr__(self) -> str:
-        return f"PredictionCache(location={str(self.location)!r})"
+        return f"PredictionCache(location={display_path(self.location)!r})"
 
 
 def resolve_prediction_cache(

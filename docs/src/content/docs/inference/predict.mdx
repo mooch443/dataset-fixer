@@ -3,50 +3,51 @@ title: "Making predictions"
 description: "Read boxes, masks, keypoints, point predictions and identity scores."
 ---
 
+import Figure from '../../../components/Figure.astro';
 import Example from '../../../components/Example.astro';
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-Run this in the same session as [training](/training/train/). For a planned vector transformation, export the images first. A [sampled view](/exploration/inspect/) can be used directly.
+Open a [model bundle](/api/model/#init-source) and a [dataset folder](/api/dataset/#open-location) that contains a validation split. Replace the two paths with your own, or use **Copy sample script** to prepare both inputs from four short clips.
 
 ## Predict a validation split
 
-Use the same call for detection, instance and semantic segmentation, and pose. For instance segmentation, the extra export creates foreground masks for plotting and calibration. The [POLO example](/training/train/#point-localization) already creates predictions. For identification use the gallery example in the Identification tab below.
+<Example name="models/predict_files" />
 
-<Example name="models/predict" />
+[`Model.predict`](/api/model/#predict) reads the [`val` split](/api/model/#predict-split). You can substitute `Model("local.pt")`, `Model("gdrive:models/local.pt")` or `Model("wandb:team/project/run123")` for the ZIP. See [model source syntax](/inference/models/#model-sources) for paths and run IDs.
+
+The first line reports six images from [`predictions.summary()`](/api/predictionresult/#summary). The [objects](/api/imageprediction/#objects) in the first frame appear below it. The `predictions` total [counts](/api/imageprediction/#count) detected objects for boxes and poses, or foreground pixels for semantic masks.
+
+The same prediction call works for detection, segmentation and pose. [Point localization](/training/train/#point-localization) uses the POLO fork. For instance segmentation, [`dataset.export`](/api/dataset/#export) uses [`format="semantic_masks"`](/api/dataset/#export-format) to create reference masks for [plotting](/plotting/predictions/) and [calibration](/inference/calibrate/).
+
+<Example name="models/reference" />
 
 ## Interpret a result
 
-[`PredictionResult`](/api/predictionresult/) preserves the input order. Index by position or image ID to retrieve an [`ImagePrediction`](/api/imageprediction/).
+The [`PredictionResult`](/api/predictionresult/) contains one [`ImagePrediction`](/api/imageprediction/) per image. [Plot a validation frame](/plotting/predictions/) to check its prediction against the label.
 
 <Tabs syncKey="task">
   <TabItem label="Detection">
-    Inspect `objects` for class, score and box geometry. An empty tuple means the model returned no objects at the selected threshold.
+    <Figure name="models/yolo-detect" alt="Detection labels and predictions for a validation frame">Look for one box per animal. A blank prediction panel means no box passed the threshold.</Figure>
   </TabItem>
   <TabItem label="Instance segmentation">
-    Each scored object retains its polygons. `foreground_score_map()` projects their maximum covering score to pixels.
+    <Figure name="models/yolo-segment" alt="Instance segmentation labels and predictions for a validation frame">Compare each predicted outline with the labeled animal. The foreground view combines the outlines so you can also check total coverage.</Figure>
   </TabItem>
   <TabItem label="Semantic segmentation">
-    `mask` is in output space. `foreground_probability` is available when the backend returns scores. Hard labels alone cannot be re-thresholded.
+    <Figure name="models/yolo-semantic_segment" alt="Semantic segmentation labels and predictions for a validation frame">Compare foreground pixels with the reference mask. Two animals touching each other can form a single region.</Figure>
   </TabItem>
   <TabItem label="Pose">
-    Inspect keypoint coordinates and confidence on each object. RF-DETR's native pose ranking scores can exceed one. Preserve their ordering when comparing detections.
+    <Figure name="models/yolo-pose" alt="Pose labels and predictions for a validation frame">Check the head and tail separately. A prediction can find the animal but reverse the two points.</Figure>
   </TabItem>
   <TabItem label="POLO">
-    Read the point and its radius for each detection. The radius is expressed in source pixels.
+    <Figure name="models/yolo-polo" alt="POLO labels and predictions for a validation frame">Compare each predicted center with the labeled circle. A point on a neighboring animal is a misplaced prediction.</Figure>
   </TabItem>
   <TabItem label="Identification">
-    Enroll references from the protocol, then pass the resulting gallery with held-out queries. A query should never serve as its own reference.
+    [`model.enroll`](/api/model/#enroll) builds a [gallery](/api/id/gallery/) from the [protocol](/api/id/protocol/). Predict on the validation [queries](/api/id/protocol/#queries) and inspect the first match.
 
     <Example name="models/predict_id" />
 
-    Inspect `embedding`, `identity_id`, `similarity` and `rejected`. A rejected observation is different from a missing gallery.
+    [`identity_id`](/api/imageprediction/#identity_id) names the animal the model chose. [`similarity`](/api/imageprediction/#similarity) scores that match. [Compare it with the other animals](/inference/calibrate/#recognize-an-individual).
+
+    <Figure name="models/id-id" alt="One sampled query and its predicted identity">The plot samples a validation crop. Compare the known identity (GT) with the model’s choice (Pred). The first printed query can differ from this sampled crop.</Figure>
   </TabItem>
 </Tabs>
-
-## Videos
-
-A video source returns [`VideoPredictionResult`](/api/videopredictionresult/). Each [record](/api/videoprediction/) points to an annotated H.264 MP4 and a CSV. Frame and object indices start at zero. Object indices are local to a frame. They do not establish tracks across frames.
-
-## Memory and reuse
-
-The default `batch_size=-1` adapts supported inference batches to available memory. For CUDA or MPS allocation failures, eligible adapters halve the failed batch and retain the resolved size. Use `model.unload()` to release weights. [Inspect or reuse cached predictions](/inference/compare/#prediction-cache) before repeating a long run.

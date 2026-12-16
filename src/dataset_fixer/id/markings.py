@@ -3,12 +3,13 @@
 OpenCV proposes local correspondences; Captum measures model sensitivity. Neither
 is treated as anatomical correspondence or evidence of statistical significance.
 """
-from pathlib import Path
 import hashlib
 import json
 import warnings
 
 import numpy as np
+
+from ..sources import filesystem_path
 
 
 def _box(point, size, shape):
@@ -296,7 +297,7 @@ def explain_markings(model, source=None, *, gallery, identity_id, samples_per_id
         warnings.warn("No cross-clip texture matches passed the checks in the inspected images; no marking evidence was inferred.",
                       RuntimeWarning, stacklevel=2)
     if destination is not None:
-        path = Path(destination)
+        path = filesystem_path(destination)
         path.parent.mkdir(parents=True, exist_ok=True)
         table.to_csv(path.with_suffix(".csv"), index=False)
         path.with_suffix(".json").write_text(json.dumps(dict(settings=metadata, observations=records), indent=2))

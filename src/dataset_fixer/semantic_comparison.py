@@ -60,6 +60,7 @@ from .model import (
 from .models import SemanticComparisonResult
 from .planning import callback_description
 from .sahi_support import resolve_sahi_settings
+from .sources import filesystem_path
 from .static_rendering import save_chart
 from .tabular import chart_data, frame
 from .utils import (
@@ -468,7 +469,7 @@ def compare_nnunet_models(
         }
     )
     target = (
-        Path(destination).expanduser().resolve()
+        filesystem_path(destination).resolve()
         if destination is not None
         else export.location / "evaluations" / fingerprint
     )
@@ -955,7 +956,7 @@ def compare_semantic_models(
         }
     )
     target = (
-        Path(destination).expanduser().resolve()
+        filesystem_path(destination).resolve()
         if destination is not None
         else export.location / "evaluations" / fingerprint
     )

@@ -1,6 +1,6 @@
 from dataset_fixer import Dataset
 
-dataset = Dataset.open("animals", workers=1, progress=False)
+dataset = Dataset.open("animals")
 planned = dataset.tile(
     mode="grid", tile_size=256, overlap=0.25, negative_tiles="none",
 )

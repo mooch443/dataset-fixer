@@ -35,7 +35,7 @@ def checkpoint(tmp_path):
     return path
 
 
-@pytest.mark.parametrize("source", ["path", "wandb", "model"])
+@pytest.mark.parametrize("source", ["path", "gdrive", "wandb", "model"])
 def test_preview_uses_shared_weight_resolution(dataset, checkpoint, tmp_path, monkeypatch, source):
     import dataset_fixer.model_sources as sources
     from dataset_fixer.training import preview
@@ -45,7 +45,9 @@ def test_preview_uses_shared_weight_resolution(dataset, checkpoint, tmp_path, mo
         downloaded.append(reference)
         return checkpoint, None
     monkeypatch.setattr(sources, "_download_wandb", download)
+    monkeypatch.setenv("DATASET_FIXER_GDRIVE_DIR", str(checkpoint.parent))
     weights = {"path": checkpoint, "wandb": "wandb:team/project/run123",
+               "gdrive": f"gdrive:{checkpoint.name}",
                "model": df.Model(checkpoint, task="pose", resolution=64)}[source]
     seen = []
     original = preview._native_samples

@@ -160,6 +160,26 @@ def checkpoints(tmp_path, epoch=0):
     return df.Checkpoints(best, latest, epoch, "val/keypoint_map_50_95", .7)
 
 
+def test_drive_backup_can_be_loaded_and_resumed(pose, tmp_path, monkeypatch):
+    root = tmp_path / "My Drive"
+    root.mkdir()
+    monkeypatch.setenv("DATASET_FIXER_GDRIVE_DIR", str(root))
+    session, result = job(pose, tmp_path, checkpointing=df.CheckpointConfig(backup_dir="gdrive:backups"))
+    result._capture(None, checkpoints(tmp_path))
+    session.finish()
+    folder = root / "backups" / result.output_dir.name
+    assert (folder / "model.zip").read_bytes() == result.bundle.path.read_bytes()
+    assert json.loads((folder / "latest.json").read_text()) == {
+        "bundle": "model.zip", "sha256": result.bundle.sha256,
+    }
+    ref = f"gdrive:backups/{result.output_dir.name}/model.zip"
+    model = df.Model(ref)
+    assert model.source_key == ref
+    assert model.kind == "rfdetr" and model.task == "pose"
+    assert select(pose, weights=ref).weights == model.path
+    assert select(pose, resume=ref).resume.name == "last.ckpt"
+
+
 def test_confirmed_upload_backup_bundle_and_warm_start(pose, tmp_path, run):
     session, result = job(pose, tmp_path, run, checkpointing=df.CheckpointConfig(backup_dir=tmp_path / "drive"))
     result._capture(None, checkpoints(tmp_path))

@@ -1,10 +1,7 @@
-import os
-
 import dataset_fixer as df
 from dataset_fixer import synthetic
 
-# Change the default task here or set FIXER_TASK before running this example.
-task = os.environ.get("FIXER_TASK", "detect")
+task = "detect"
 scene_task = {"semantic_segment": "segment", "id": "detect"}.get(task, task)
 scenes = synthetic.generate(
     task=scene_task, individuals=3, clips=4, frames_per_clip=3,
@@ -26,3 +23,5 @@ else:
         format="semantic_masks" if task == "semantic_segment" else "yolo",
         visualize=False,
     )
+
+print(dataset)

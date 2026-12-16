@@ -1,32 +1,37 @@
 ---
 title: "Comparing models"
-description: "Evaluate the same fixed cohort and inspect cache status and provenance."
+description: "Check one checkpoint, then compare two thresholds on the same validation images."
 ---
 
+import Figure from '../../../components/Figure.astro';
 import Example from '../../../components/Example.astro';
-
-[`ModelCollection.compare`](/api/modelcollection/#compare) freezes one ordered evaluation cohort. Every model sees the same images from the dataset you supply. With `errors="skip"`, the comparison uses a common filtered cohort.
 
 ## Evaluate a checkpoint
 
-Use the `result` returned by [training](/training/train/) to evaluate a short sample. Identification uses the protocol’s validation queries. For POLO, go directly to [collection comparison](#compare-a-collection). Use the complete held-out split for a final report.
+This script trains a detector and calls [`result.evaluate`](/api/trainingresult/#evaluate) with [`samples=2`](/api/trainingresult/#evaluate-samples) for a quick check on two validation images. Identification uses all the protocol’s [validation queries](/api/id/protocol/#queries).
 
 <Example name="models/evaluate" />
 
-[`ComparisonResult`](/api/comparisonresult/) records cohort verification, training overlap, provenance, ranking, settings and limitations. The ranking is a pandas table. Use `ranking.iloc[0]` for the first row and inspect uncertainty and the recorded cohort before declaring a winner.
+Read the scores in [`report.ranking`](/api/comparisonresult/#ranking) and open the folder at [`report.location`](/api/comparisonresult/#location). Semantic masks use the same fields on [`SemanticComparisonResult`](/api/semanticcomparisonresult/).
 
 ## Compare a collection
 
-Set each model's resolution and inference policy when you [load the collection](/inference/models/#collections). Call `compare` on one exported dataset. All unordered model pairs are reported automatically. A shared validation split from one of the model checkpoints is never inferred.
-
-For instance and semantic segmentation, evaluate against the same binary foreground masks. The [semantic result](/api/semanticcomparisonresult/) records the projection from each native model. A projected instance score measures confidence in an object covering the pixel. It has a different interpretation from a semantic probability.
-
-After [prediction](/inference/predict/), compare two settings on the same validation cohort. This example applies to all image tasks except identification. Reuse the cached predictions for the original settings.
+Compare two thresholds on the same validation images. The complete script prepares its own checkpoint and saves the predictions for the original threshold. This comparison also works for segmentation, pose and POLO.
 
 <Example name="models/compare" />
 
+[`Model.load_many`](/api/model/#load_many) gives the checkpoint two names. [`models.configure`](/api/modelcollection/#configure) changes the [prediction threshold](/api/model/#prediction_threshold) for `strict` to 0.65. [`models.compare`](/api/modelcollection/#compare) scores both settings on the full [validation split](/api/modelcollection/#compare-split). Compare the `score` column in [`comparison.ranking`](/api/comparisonresult/#ranking). A tie means the higher threshold gave no improvement on these six images, even though each row has its own rank.
+
+For two different checkpoints, [`Model.load_many`](/api/model/#load_many) also accepts named paths and runs. For example, `df.Model.load_many({"baseline": "local.pt", "candidate": "wandb:team/project/run123"})` uses a local file and a W&B run. Replace the [team, project and run ID](/inference/models/#model-sources) with your own.
+
+## Compare the masks
+
+The complete script trains a semantic segmentation model and assigns two thresholds to the same checkpoint. [`models.visualize`](/api/modelcollection/#visualize) places both predictions beside the labeled foreground in a single frame.
+
+<Example name="models/collection_preview" />
+
+<Figure name="models/thresholds" alt="Original frame, labeled foreground and predictions at two cutoffs">Compare each predicted outline with the ground truth (GT). Dice and IoU measure overlap. Zero means the prediction and the label share no foreground pixels.</Figure>
+
 ## Prediction cache
 
-[`PredictionCache.for_dataset`](/api/predictioncache/#for_dataset) resolves the dataset's `.cache/evaluations` folder. Prediction and evaluation products are keyed independently, including cohort, checkpoint and effective settings. Repeating an unchanged comparison can reuse both. Changing one model normally only invalidates that model's entries.
-
-Pass a cache instance or path to redirect storage. `prediction_cache=False` disables persistence. A cache-only request raises [`PredictionCacheMissError`](/api/predictioncachemisserror/) when the requested product is missing. Check its `reason` before deciding whether to rerun inference.
+The line starting with `cached` uses [`cache_only=True`](/api/model/#predict-cache_only) to read the predictions saved during setup. If you get [`PredictionCacheMissError`](/api/predictioncachemisserror/), repeat just the [`model.predict`](/api/model/#predict) call without `cache_only=True` for the same dataset and split. For instance segmentation, leave the existing mask export in place.

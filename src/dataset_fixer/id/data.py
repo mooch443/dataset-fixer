@@ -20,6 +20,7 @@ import pandas as pd
 from PIL import Image
 
 from ..models import Annotation, DatasetMetadata, Sample, Task
+from ..sources import filesystem_path
 from ..utils import IMAGE_SUFFIXES, normalize_split, settings_fingerprint, qualified_tracklet_id
 
 
@@ -241,7 +242,7 @@ def as_dataset(index, *, parent=None, location=None, name=None, source_format="i
 def open_dataset(location, *, format, layout=None, identities=None, name=None, trim_black_borders=None):
     if trim_black_borders is not None and not isinstance(trim_black_borders, bool):
         raise TypeError("trim_black_borders must be a boolean or None")
-    path = Path(location).expanduser().resolve()
+    path = filesystem_path(location).resolve()
     if format == "identity_folders":
         if not layout:
             raise ValueError("identity_folders requires an explicit layout, e.g. '{split}/{identity_id}/{clip_id}/{image}'")
@@ -304,7 +305,7 @@ def _file_record(record, root):
     source = archive or record.pop("image_path", None) or record.get("path")
     if not source:
         raise ValueError("Manifest records require image_path/path or archive, array, row")
-    path = Path(source).expanduser()
+    path = filesystem_path(source)
     path = path.resolve() if path.is_absolute() else (root / path).resolve()
     record["path"] = str(path)
     record["split"] = normalize_split(record.get("split") or "train")
@@ -335,7 +336,7 @@ def _identity_mapping(path):
     if path is None:
         return {}
     from openpyxl import load_workbook
-    workbook = load_workbook(path, read_only=True, data_only=True)
+    workbook = load_workbook(filesystem_path(path), read_only=True, data_only=True)
     try:
         sheet = workbook["Global ID Summary"]
         rows = sheet.iter_rows(values_only=True)
@@ -620,7 +621,7 @@ def export_manifest(dataset, destination, *, copy_images=False, image_format=Non
     from ..artifacts import dataset_info_path, write_json
     from ..writer import staged_directory
 
-    destination = Path(destination).expanduser().resolve()
+    destination = filesystem_path(destination).resolve()
     index = index_of(dataset)
     image_format = image_format or "jxl"
     if copy_images and image_format == "jxl":

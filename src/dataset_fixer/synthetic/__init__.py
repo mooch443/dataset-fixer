@@ -25,7 +25,7 @@ from ..artifacts import dataset_info_path, lineage_path, write_json, write_linea
 from ..augmentation import _albumentations, serialize_pipeline
 from ..dataset import Dataset
 from ..models import Task
-from ..sources import cache_root
+from ..sources import cache_root, filesystem_path
 from ..utils import settings_fingerprint, sha256_file, qualified_tracklet_id
 from ..writer import staged_directory
 from ._simulation import (GENES, DNA_LENGTHS, SIMULATION_VERSION, SceneSettings, WeatherSettings, Tracklets, Trajectory,
@@ -38,7 +38,7 @@ __all__ = ["generate", "identity"]
 
 def _destination(destination, kind, settings):
     cached = destination is None
-    path = cache_root() / "synthetic" / f"{kind}-{settings_fingerprint(settings)}" if cached else Path(destination)
+    path = cache_root() / "synthetic" / f"{kind}-{settings_fingerprint(settings)}" if cached else filesystem_path(destination)
     return path.expanduser().resolve(), cached
 
 

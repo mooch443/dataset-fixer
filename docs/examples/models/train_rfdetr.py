@@ -9,3 +9,5 @@ with df.TrainingSession(checkpointing=checkpointing) as session:
         dataset, type=df.ModelTypes.RFDETR, s="preview" if task == "pose" else "n",
         config=replace(config, resolution=288, backend_options=options), session=session,
     )
+
+print(result.bundle.path)

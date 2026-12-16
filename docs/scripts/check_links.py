@@ -24,11 +24,14 @@ class Page(HTMLParser):
         self.name = name
         self.anchors = set()
         self.links = set()
+        self.images = set()
         self.base = ""
         self.in_style = False
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag == "img" and attrs.get("src"):
+            self.images.add(attrs["src"])
         if attrs.get("id"):
             self.anchors.add(attrs["id"])
         # Astro emits the error document as 404.html, but its own metadata uses /404/.

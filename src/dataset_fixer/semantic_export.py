@@ -34,6 +34,7 @@ from .dataset_comparison import (
 from .errors import DatasetValidationError, ValidationIssue
 from .models import Sample, Task
 from .segmentation import rasterize_annotations
+from .sources import filesystem_path
 from .split_group_audit import (
     audit_split_groups,
     print_split_group_audit,
@@ -121,7 +122,7 @@ def export_semantic_masks(
     fingerprint = settings_fingerprint(settings)
     final_name = slugify(name or f"{dataset.name}__semantic-masks__{fingerprint}")
     final_destination = (
-        Path(destination).expanduser().resolve()
+        filesystem_path(destination).resolve()
         if destination is not None
         else (dataset.location.parent / final_name).resolve()
     )

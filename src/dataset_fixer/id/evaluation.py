@@ -9,12 +9,14 @@ import json
 import numpy as np
 import pandas as pd
 
+from .._display import Printable
+from ..sources import filesystem_path
 from .data import SampleIndex, as_dataset, index_of, balanced_rows
 from .model import embed, fingerprint
 
 
 @dataclass(frozen=True)
-class Protocol:
+class Protocol(Printable):
     """One protocol for identification; unknown identities enable rejection testing.
 
     The encoder/loss/gallery machinery is identical for open and closed queries.
@@ -167,7 +169,7 @@ class Protocol:
 
 
 @dataclass(frozen=True)
-class RejectionCalibration:
+class RejectionCalibration(Printable):
     """Validation-selected operating point bound to an encoder and gallery.
 
     Parameters:
@@ -208,7 +210,7 @@ class RejectionCalibration:
         Parameters:
             path: Destination JSON file.
         """
-        path = Path(path)
+        path = filesystem_path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(asdict(self), indent=2))
         return path
@@ -220,7 +222,7 @@ class RejectionCalibration:
         Parameters:
             path: Saved calibration JSON file.
         """
-        return cls(**json.loads(Path(path).read_text()))
+        return cls(**json.loads(filesystem_path(path).read_text()))
 
 
 def threshold_at_fpir(scores, target):
@@ -341,7 +343,7 @@ def evaluate(model, data, *, gallery, rejection=None, novel_identities=(), unkno
             summary.update(model=model.name, role=role, weighting=balance, queries=len(group),
                 macro_identity_recall=float(metric.rank1.mean() if balance == "identity_clip" else group.groupby("identity_id").rank1.mean().mean()) if role != "unknown" else None)
             summaries.append(summary)
-    location = Path(destination) if destination else cache_root() / "identity-evaluation" / hashlib.sha256((fingerprint(model)+index_of(data).fingerprint+gallery.fingerprint).encode()).hexdigest()[:16]
+    location = filesystem_path(destination) if destination else cache_root() / "identity-evaluation" / hashlib.sha256((fingerprint(model)+index_of(data).fingerprint+gallery.fingerprint).encode()).hexdigest()[:16]
     if progress:
         print(f"Saving ID {split} evaluation report: {location}", flush=True)
     if _on_progress is not None:

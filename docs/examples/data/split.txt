@@ -1,0 +1,6 @@
+'bird-a' train 2 images
+'bird-b' val 2 images
+'frog-a' val 2 images
+'frog-b' train 2 images
+'lizard-a' train 2 images
+'lizard-b' val 2 images

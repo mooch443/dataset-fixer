@@ -14,10 +14,10 @@
 
 ## Quickstart
 
-Install [v1.0](https://github.com/mooch443/dataset-fixer/tree/v1.0) with Git and Python 3.11 or newer.
+With Git and Python 3.11 or newer installed, run
 
 ```bash
-pip install git+https://github.com/mooch443/dataset-fixer.git@v1.0
+pip install git+https://github.com/mooch443/dataset-fixer.git@v1.1
 ```
 
 [Download the 12-image SAWIT sample](docs/public/data/animals.zip) and extract it beside your script. You should have `animals/data.yaml`.
@@ -25,10 +25,11 @@ pip install git+https://github.com/mooch443/dataset-fixer.git@v1.0
 ```python
 from dataset_fixer import Dataset
 
-dataset = Dataset.open("animals", workers=1, progress=False)
+dataset = Dataset.open("animals")
 print(dataset.task.value)
 print(dataset.classes)
 print(dataset.splits)
+dataset.report(destination="overview.png")
 ```
 
 Opening validates the labels immediately. Expect detection data with three classes (frog, lizard and bird) and one training split. [Split related frames together](docs/examples/data/split.py), [preview an export](docs/examples/data/dry_run.py) or [save a derivative](docs/examples/data/export.py). Planning operations leave your originals in place.
@@ -42,7 +43,8 @@ Opening validates the labels immediately. Expect detection data with three class
 - [Train a model](https://fixer.potoo.dev/training/train/)
 - [Predict and compare](https://fixer.potoo.dev/inference/predict/)
 - [Plot labels and results](https://fixer.potoo.dev/plotting/datasets/)
+- [Track experiments with W&B and back up models to Drive](https://fixer.potoo.dev/integrations/wandb/)
 
-Browse the [executable examples](docs/examples), [synthetic data notes](docs/synthetic.md) and [identification notes](docs/identification.md) in this repository.
+Browse the [executable examples](docs/examples), [generate labeled clips](https://fixer.potoo.dev/loading/synthetic/) or [match animals against a gallery](https://fixer.potoo.dev/api/model/#enroll).
 
 [MIT license](LICENSE) · [SAWIT image credits and license](docs/public/data/SAWIT-LICENSE.txt)

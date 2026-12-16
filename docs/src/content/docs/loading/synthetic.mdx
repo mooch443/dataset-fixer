@@ -1,28 +1,19 @@
 ---
 title: "Synthetic data"
-description: "Generate reproducible scenes, annotations and individual tracklets without a GPU."
+description: "Generate three short clips and plot the head and tail of each animal."
 ---
 
 import Example from '../../../components/Example.astro';
 import Figure from '../../../components/Figure.astro';
 
-Use [`synthetic.generate`](/api/synthetic/generate/) to create a small, repeatable dataset. Each clip follows the same individuals through consecutive frames. Here the two keypoints mark the head and tail.
+Set [`task="pose"`](/api/synthetic/generate/#task) in [`synthetic.generate`](/api/synthetic/generate/) to label the head and tail of each animal. The example makes [three clips](/api/synthetic/generate/#clips) of [four frames](/api/synthetic/generate/#frames_per_clip) each.
 
 <Example name="data/synthetic" />
 
-<Figure name="data/pose" alt="Synthetic animals with head and tail markers">Pose annotations follow the simulated bodies.</Figure>
+The printed [dataset](/api/dataset/) shows 12 frames and 36 annotations. Each of the [three animals](/api/synthetic/generate/#individuals) contributes one pose per frame. The head and tail together make up a pose.
 
-## Control the scene
+<Figure name="data/pose" alt="Two generated frames with yellow head points and cyan tail points">In the right frame, two animals overlap. Follow each pink line from the yellow head point to the cyan tail point.</Figure>
 
-- `individuals` sets the population. Reuse `scenes.manifest["synthetic"]["individuals"]` to hold appearances fixed across seeds.
-- `difference` controls variation between individuals. `neck_focus` concentrates differences behind their eyes. `patterns` selects stripes, dots or stars.
-- `variation` controls body motion. `weather={}` suppresses cloud shadows and fog. `augmentations=[]` disables camera effects.
-- `workers` distributes clips across threads. Frames inside a clip stay sequential. Reducing the frame count preserves the beginning of each clip for a fixed seed.
+Change [`individuals=3`](/api/synthetic/generate/#individuals) to `individuals=1` and run the example again. With one animal in each frame it’s easier to see which points belong together.
 
-Generation writes a validated dataset into a reusable cache or a new `destination`. All scenes initially belong to `train`. Keep clips together when [splitting](/exploration/split/).
-
-## From scenes to identities
-
-[`synthetic.identity`](/api/synthetic/identity/) extracts valid tracklets. An overlap interrupts both individuals' tracklets, even the one in front. Truncation also drops the crop. Both losses remain visible in the scene metadata. Compare the number of crops to the number of observations before training.
-
-Use `normalization="posture"` to align heads toward the lower right, or `"none"` to keep observed orientations. [Export a portable set of crops](/exploration/export/) to train elsewhere.
+To swap the marker colors, exchange `yellow` and `cyan` in [`keypoint_colors`](/api/markerstyle/#keypoint_colors). Keep [`seed=42`](/api/synthetic/generate/#seed) so [`scenes.visualize`](/api/dataset/#visualize) shows the same animals when you rerun the script.

@@ -15,6 +15,7 @@ import numpy as np
 import yaml
 from PIL import Image, ImageDraw
 
+from ._display import Printable, display_path
 from .errors import (
     DatasetValidationError,
     PredictionCacheMissError,
@@ -23,6 +24,7 @@ from .errors import (
 )
 from .geometry import Geometry, filter_inputs_by_size, normalize_errors
 from .prediction_cache import PredictionCache
+from .sources import filesystem_path, source_basename
 from .utils import IMAGE_SUFFIXES, sha256_file, shorten_middle as _shorten_middle, slugify, to_jsonable
 from .visualization import (
     MarkerStyle,
@@ -40,14 +42,6 @@ ModelKind = Literal["ultralytics", "nnunet", "rfdetr", "id"]
 PredictionTask = Literal["detect", "segment", "pose", "polo", "semantic_segment", "id"]
 ModelTask = PredictionTask | Literal["auto", "locate", "semantic"]
 _MAX_INFERENCE_BATCH_SIZE = 128
-
-def _wandb_url(value: str | None) -> str | None:
-    if value is None:
-        return None
-    from .model_sources import normalize_wandb_run
-
-    entity, project, run_id = normalize_wandb_run(str(value)).split("/")
-    return f"https://wandb.ai/{entity}/{project}/runs/{run_id}"
 
 
 def _readable_timestamp(value: str | None) -> str:
@@ -103,7 +97,7 @@ def _default_nnunet_device() -> Literal["cpu", "cuda", "mps"]:
 
 
 @dataclass(frozen=True)
-class ModelInput:
+class ModelInput(Printable):
     """One image supplied to :meth:`Model.predict`.
 
     Parameters:
@@ -131,7 +125,7 @@ class ModelInput:
 
 
 @dataclass(frozen=True)
-class ImagePrediction:
+class ImagePrediction(Printable):
     """Predictions associated with one input image.
 
     Parameters:
@@ -170,6 +164,18 @@ class ImagePrediction:
     )
     metadata: dict[str, Any] = field(default_factory=dict)
     reference_annotations: tuple[dict[str, Any], ...] = field(default=(), compare=False, repr=False)
+
+    def _display_items(self):
+        for name, value in super()._display_items():
+            if name == "metadata" and "identity_id" in value:
+                # Show the decision without printing feature vectors or the full ranking.
+                for key in ("identity_id", "similarity", "rejected"):
+                    if key in value:
+                        yield key, value[key]
+            else:
+                yield name, value
+        if self.mask is not None:
+            yield "mask", self.mask
 
     @property
     def embedding(self):
@@ -247,7 +253,7 @@ class ImagePrediction:
 
 
 @dataclass(frozen=True)
-class PredictionResult:
+class PredictionResult(Printable):
     """Ordered, model-independent output returned by :meth:`Model.predict`.
 
     Parameters:
@@ -469,7 +475,7 @@ class PredictionResult:
             The resolved output directory.
         """
 
-        root = Path(destination).expanduser().resolve()
+        root = filesystem_path(destination).resolve()
         if root.exists():
             if not root.is_dir() or any(root.iterdir()):
                 raise FileExistsError(f"Prediction destination is not empty: {root}")
@@ -757,9 +763,12 @@ class Model:
     model instead of being repeated at each evaluation call.
 
     Parameters:
-        source: Local Ultralytics/RF-DETR checkpoint, model bundle ZIP, W&B
-            run reference/URL, or official nnU-Net model folder. W&B weights
-            download automatically. Passing ``fold_N`` is normalized to its parent.
+        source: Checkpoint, model bundle ZIP, official nnU-Net folder or W&B
+            run. Use a local path or ``gdrive:models/best.pt`` relative to
+            ``/content/drive/MyDrive``. Set ``DATASET_FIXER_GDRIVE_DIR`` to
+            use a different mounted or synced folder. A W&B run URL or
+            ``wandb:entity/project/run-id`` downloads the weights automatically.
+            Passing ``fold_N`` is normalized to its parent.
         name: Display name; defaults to the file stem or folder name.
         kind: Explicit adapter, or ``"auto"`` to inspect ``source``.
         task: Optional task override. nnU-Net is always semantic segmentation;
@@ -853,7 +862,7 @@ class Model:
         sahi_model_type: str | None = None,
         settings: Mapping[str, Any] | None = None,
     ) -> None:
-        from .model_sources import resolve_model_source
+        from .model_sources import is_wandb_reference, resolve_model_source, wandb_run_url
 
         resolved = resolve_model_source(source, progress=False)
         defaults = resolved.options
@@ -929,14 +938,15 @@ class Model:
             "nnunet" if resolved_kind == "nnunet" else "ultralytics"
         )
         self._source_dataset_zip = (
-            Path(str(source_dataset_zip)).name if source_dataset_zip else None
+            source_basename(str(source_dataset_zip)) if source_dataset_zip else None
         )
         self._source_created_at = (
             str(source_created_at).strip() if source_created_at else None
         )
-        self._wandb = _wandb_url(
-            wandb or (self._source_key if self._source_key.startswith("wandb:") else None)
-        )
+        from_wandb = is_wandb_reference(self._source_key)
+        if not wandb and from_wandb:
+            wandb = self._source_key
+        self._wandb = wandb_run_url(str(wandb)) if wandb else None
         self._resolution = int(resolution) if resolution is not None else None
         self._inference = inference
         self._device = device
@@ -1069,9 +1079,9 @@ class Model:
             _training_dataset_from_args(path) if resolved_kind == "ultralytics" else None
         )
         self._training_dataset = (
-            Path(inferred_training).expanduser().resolve() if inferred_training else None
+            filesystem_path(inferred_training).resolve() if inferred_training else None
         )
-        if name is None and self.source_key.startswith("wandb:"):
+        if name is None and from_wandb:
             self._apply_automatic_name()
 
     def _initialize_nnunet(
@@ -2346,7 +2356,7 @@ class Model:
         """Normalize paths/configurations into an ordered model collection.
 
         Parameters:
-            models: A model, local checkpoint/folder/bundle, W&B run reference,
+            models: A model, local or ``gdrive:`` checkpoint/folder/bundle, W&B run reference,
                 sequence of sources, source specification, or ordered
                 name-to-source mapping. Source specifications accept either
                 ``source`` or the legacy ``path`` key.
@@ -2372,11 +2382,7 @@ class Model:
             raise TypeError(
                 "models must be Model values, model paths, a sequence, or a name-to-model mapping"
             )
-        if not items:
-            raise ValueError("At least one model is required")
         resolved: list[Model] = []
-        seen_names: set[str] = set()
-        seen_slugs: set[str] = set()
         for raw_name, value in items:
             if isinstance(value, Model):
                 if raw_name is None or str(raw_name) == value.name:
@@ -2432,22 +2438,13 @@ class Model:
                     settings=adapter_settings,
                     **configuration,
                 )
-            if model.name in seen_names or model.slug in seen_slugs:
-                raise DatasetValidationError(
-                    ValidationIssue(
-                        "Model names must be unique before and after filename normalization",
-                        value=model.name,
-                    )
-                )
-            seen_names.add(model.name)
-            seen_slugs.add(model.slug)
             resolved.append(model)
         return ModelCollection(tuple(resolved))
 
     def __repr__(self) -> str:
         return (
             f"Model(name={self.name!r}, kind={self.kind!r}, task={self.task!r}, "
-            f"path={str(self.path)!r})"
+            f"path={display_path(self.path)!r})"
         )
 
 
@@ -2464,6 +2461,18 @@ class ModelCollection:
     def __post_init__(self) -> None:
         if not self.models:
             raise ValueError("At least one model is required")
+        seen_names: set[str] = set()
+        seen_slugs: set[str] = set()
+        for model in self.models:
+            if model.name in seen_names or model.slug in seen_slugs:
+                raise DatasetValidationError(
+                    ValidationIssue(
+                        "Model names must be unique before and after filename normalization",
+                        value=model.name,
+                    )
+                )
+            seen_names.add(model.name)
+            seen_slugs.add(model.slug)
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -2702,7 +2711,7 @@ class ModelCollection:
                     cache_only=cache_only,
                     require_probability_maps=require_probability_maps,
                     output_task=output_task,
-                    destination=Path(destination) / model.slug if destination is not None else None,
+                    destination=filesystem_path(destination) / model.slug if destination is not None else None,
                     markers=markers,
                 )
             finally:
@@ -3830,7 +3839,7 @@ def normalize_model_inputs(
 
     paths: list[Path]
     if isinstance(source, (str, Path)):
-        path = Path(source).expanduser().resolve()
+        path = filesystem_path(source).resolve()
         if path.is_dir():
             paths = sorted(
                 candidate
@@ -3840,7 +3849,7 @@ def normalize_model_inputs(
         else:
             paths = [path]
     elif isinstance(source, Sequence):
-        paths = [Path(value).expanduser().resolve() for value in source]
+        paths = [filesystem_path(value).resolve() for value in source]
     else:
         raise TypeError(
             "source must be an image, directory, image sequence, Dataset, "
@@ -4000,7 +4009,7 @@ def _training_dataset_from_args(checkpoint: Path) -> str | None:
             data = payload.get("data")
             if not data:
                 continue
-            candidate = Path(str(data)).expanduser()
+            candidate = filesystem_path(str(data))
             if not candidate.is_absolute():
                 candidate = (path.parent / candidate).resolve()
             return str(candidate)

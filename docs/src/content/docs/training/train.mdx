@@ -7,9 +7,7 @@ import Example from '../../../components/Example.astro';
 import Install from '../../../components/Install.astro';
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-[`train`](/api/train/) infers the task from a validated dataset. Give it training and validation splits, choose a model, and keep the returned [`TrainingResult`](/api/trainingresult/) for prediction and evaluation.
-
-The walkthrough below trains from scratch in a fresh local directory. Run the blocks in order in one Python session. One epoch demonstrates the data flow. Expect poor predictions until you train longer on representative data.
+Train a model from scratch on four short clips. Choose a model under [Fit the model](#fit-the-model) and select **Copy complete script**. Each script creates its own dataset, configures the run and trains for one epoch. Expect poor predictions at this stage.
 
 ## Install the backend
 
@@ -25,7 +23,7 @@ The walkthrough below trains from scratch in a fresh local directory. Run the bl
     <Install extra="rfdetr" />
   </TabItem>
   <TabItem label="nnU-Net">
-    The base installation includes nnU-Net v2. Select semantic segmentation.
+    The base installation includes nnU-Net v2 for semantic segmentation.
 
     <Install />
   </TabItem>
@@ -38,7 +36,7 @@ The walkthrough below trains from scratch in a fresh local directory. Run the bl
 
 ## Prepare a dataset
 
-Use `detect` for your first run. For another task, change the `task` variable before generating the data. Use a fresh directory for each run.
+The preparation example uses `task = "detect"`. Each training script already selects a supported task. To switch tasks, edit the `task` line in the script you plan to run.
 
 | Task | Model family |
 | --- | --- |
@@ -51,47 +49,49 @@ Use `detect` for your first run. For another task, change the `task` variable be
 
 <Example name="models/data" />
 
-The four simulated clips stay intact across the split. For segmentation, this small training exercise explicitly accepts a polygon approximation. [Export directly from masks](/exploration/export/) if you need an exact foreground union.
+[`synthetic.generate`](/api/synthetic/generate/) makes [four clips](/api/synthetic/generate/#clips) of [three frames each](/api/synthetic/generate/#frames_per_clip). The equal [split ratios](/api/dataset/#split-ratios) reserve two clips for validation. [`group_by`](/api/dataset/#split-group_by) keeps each clip intact.
+
+For segmentation, [`allow_lossy=True`](/api/dataset/#export-allow_lossy) lets the exporter simplify the outlines to fit YOLO polygons. To preserve holes in the masks, see the [direct semantic mask export](/exploration/export/#write-a-dataset-locally).
 
 ## Configure the run
 
-For POLO, skip ahead to [point localization](#point-localization).
+The training scripts share these settings except for [point localization](#point-localization), which configures its trainer directly.
 
 <Example name="models/config" />
 
-These small CPU settings keep the walkthrough short. For a full run, choose the [resolution, batch size and augmentations](/training/configure/) for your data.
+The [`TrainingConfig`](/api/trainingconfig/) starts with [one epoch](/api/trainingconfig/#epochs) on the [CPU](/api/trainingconfig/#device). Each [`TrainingSession`](/api/trainingsession/) below uses the same [checkpoint settings](/api/trainingsession/#init-checkpointing). See [Configuration and augmentation](/training/configure/) to adjust the run.
 
 ## Fit the model
 
 <Tabs syncKey="model">
   <TabItem label="YOLO">
-    Construct a local initial checkpoint. For conventional fine-tuning, supply compatible pretrained `weights` instead.
+    The default task is detection. The suffix selects the YOLO architecture for the task. The script saves the initial [weights](/api/train/#weights) to `initial.pt` so [`train`](/api/train/) can start locally.
 
     <Example name="models/train_yolo" />
   </TabItem>
   <TabItem label="RF-DETR">
-    The example limits training batches. Pose uses the preview variant, with a resolution divisible by 24.
+    The [variant](/api/train/#s) is `"preview"` for pose and `"n"` for detection and instance segmentation. All three use a [resolution of 288](/api/trainingconfig/#resolution).
 
     <Example name="models/train_rfdetr" />
   </TabItem>
   <TabItem label="nnU-Net">
-    Use the semantic dataset prepared above. Limit the native training and validation loops for this exercise.
+    The script sets `task = "semantic_segment"` and exports foreground masks. The [backend options](/api/trainingconfig/#backend_options) limit training and validation to one batch each.
 
     <Example name="models/train_nnunet" />
   </TabItem>
   <TabItem label="Identification">
-    A [protocol](/api/id/protocol/) distinguishes enrollment images from queries. Here the encoder starts with random weights.
+    With `task = "id"`, the script crops individual animals. [`id.Protocol`](/api/id/protocol/) selects [up to two reference images](/api/id/protocol/#gallery_samples) per animal for enrollment. [`id.train`](/api/id/train/) starts the encoder with random weights.
 
     <Example name="models/train_id" />
   </TabItem>
 </Tabs>
 
-Keep `result` in the session. Next, [make predictions](/inference/predict/) or [evaluate the checkpoint](/inference/compare/).
+Each run prints the [path](/api/bundle/bundle/#path) of its [model ZIP](/inference/models/#open-a-saved-bundle). Inspect the [`TrainingResult`](/inference/models/#use-a-training-result) to find the best weights and the latest checkpoint. To keep copies with your experiment, configure [W&B or Drive backups](/integrations/wandb/).
+
+To start [`train`](/api/train/) from saved [`weights`](/api/train/#weights), use `"local.pt"`, `"animals-model.zip"`, `"gdrive:models/local.pt"` or `"wandb:team/project/run123"`. See [model sources](/inference/models/#model-sources) for the Drive root and run ID.
 
 ## Point localization
 
-The standard Ultralytics distribution lacks the locate trainer. For `task="polo"` the release check runs the [POLO fork](https://github.com/gigumay/POLO/tree/b2f995e1d15edcf30b546fd45e8d25d159d633e2) in an isolated process. It trains from the exported YAML so the class radii are retained. The model then goes through dataset-fixer prediction and evaluation.
+For `task="polo"`, use the [POLO fork](https://github.com/gigumay/POLO/tree/b2f995e1d15edcf30b546fd45e8d25d159d633e2) in a separate environment. Its trainer reads the class radii from [`dataset.data_yaml`](/api/dataset/#data_yaml). The example loads the best checkpoint as a [`Model`](/api/model/) and [predicts](/api/model/#predict) on the validation split.
 
 <Example name="models/train_polo" />
-
-Use the repository's `python docs/check_models.py --family yolo --task polo` for the isolated setup. This path produces `model` and `predictions` directly. Continue with [collection comparison](/inference/compare/#compare-a-collection).

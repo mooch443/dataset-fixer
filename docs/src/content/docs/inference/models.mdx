@@ -1,25 +1,37 @@
 ---
 title: "Loading models"
-description: "Resolve checkpoints, portable bundles and model collections."
+description: "Open a local checkpoint, a model ZIP, a mounted Google Drive file or a Weights & Biases run."
 ---
 
-After [training](/training/train/), use [`result.model`](/api/trainingresult/#model) to get the selected model. In another process construct [`Model`](/api/model/) from the checkpoint path, bundle or run reference.
+import Example from '../../../components/Example.astro';
+import { Content as ModelSources } from '../../../components/ModelSources.md';
 
-| Source | What to provide |
-| --- | --- |
-| Local checkpoint | A `.pt`, `.pth` or `.ckpt` file with architecture metadata |
-| Model bundle | The local bundle ZIP |
-| Trained folder | The folder containing `dataset.json` and `plans.json` |
-| W&B run | `wandb:entity/project/run-id` or the full run URL |
+Pass a checkpoint path to [`Model`](/api/model/). Run this in the folder containing `local.pt` or replace the filename with your own path. For a ZIP, Google Drive or W&B, [change the source](#model-sources).
 
-Model metadata determines the adapter. A file extension alone cannot identify RF-DETR. Inspect `model.describe()` and `model.task` before selecting a dataset.
+<Example name="models/local" />
 
-## Input geometry
+[`model.name`](/api/model/#name) is the display label, [`model.kind`](/api/model/#kind) identifies the backend and [`model.path`](/api/model/#path) shows which local file or folder was resolved.
 
-[`Geometry`](/api/geometry/) relates native tile size, input size and upscale factor. A native tile size is an upper bound. An image may be smaller. Oversized inputs raise by default. With `errors="skip"` inspect the recorded size audit before accepting a result.
+## Model sources
 
-Set inference settings such as resolution, confidence, slicing and device on each model. For [SAHI](https://github.com/obss/sahi), select sliced inference and use the `sahi_` options on compatible detector specifications. A model's native training resolution and the size of the source image are different quantities.
+<ModelSources />
 
-## Collections
+## Open a saved bundle
 
-[`Model.load_many`](/api/model/#load_many) accepts a sequence or named mapping. [`configure`](/api/modelcollection/#configure) can fill missing geometry after model names are resolved. Use `names` for lookup and [`iter_predictions(unload=True)`](/api/modelcollection/#iter_predictions) to release each model before proceeding to the next.
+A [training run](/training/train/#fit-the-model) creates a ZIP that records how to load its weights. Look for the **Model ZIP** line in [Checkpoints and recovery](/training/checkpoints/#choose-a-starting-point). It gives you [`result.bundle.path`](/api/bundle/bundle/#path). Use that path in both lines below or choose **Copy sample script** to train a detector and copy its bundle to `animals-model.zip`.
+
+<Example name="models/reopen" />
+
+- `bundle_manifest.json` describes the model and lists the [files in the bundle](/api/bundle/bundle/#files). `training.json` and `preparation.json` record the settings for this run.
+- `weights/best.pt` is the checkpoint selected for predictions. This ZIP also includes `weights/last.pt` for [continuing training](/training/checkpoints/#recover-after-a-failure).
+- The last line prints the [model name](/api/model/#name) and [task](/api/model/#task). Here the ZIP stem gives `animals-model` and the model predicts bounding boxes (`detect`).
+
+If you only have a checkpoint, you can [create a smaller bundle](/training/checkpoints/#package-a-single-checkpoint) yourself.
+
+## Use a training result
+
+[`train`](/api/train/) returns a [`TrainingResult`](/api/trainingresult/). While you still have that object in Python, use [`result.model`](/api/trainingresult/#model) to open the selected checkpoint directly. The complete script [fits a detector](/training/train/#fit-the-model) before printing the result.
+
+<Example name="models/load" />
+
+Find [`best_weights`](/api/trainingresult/#best_weights) in the printout to locate the file used for [prediction](/inference/predict/). The [`bundle`](/api/trainingresult/#bundle) entry points to the ZIP you can move to another machine. [`finished`](/api/trainingresult/#finished) tells you whether the session has finished its work.

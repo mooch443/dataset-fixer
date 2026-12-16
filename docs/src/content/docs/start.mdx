@@ -6,11 +6,13 @@ description: "Install dataset-fixer and make a reproducible training and validat
 import Example from '../../components/Example.astro';
 import Install from '../../components/Install.astro';
 
-**dataset-fixer** is a Python library for preparing computer vision datasets, training models and comparing their predictions. This first example keeps related photographs together when it creates a validation set.
+**dataset-fixer** is a Python library for preparing computer vision datasets, training models and comparing their predictions. Try the examples here to inspect 12 camera-trap photos and split them into training and validation sets.
+
+Each example runs independently. **Run** starts with a fresh copy of the browser sample. Use **Copy complete script** for a local example with its setup. When an example opens your own files, **Copy sample script** creates matching files first. Data and training scripts print the new folder where they save results.
 
 ## Install
 
-Use Python 3.11 or newer in a fresh environment. The command matches the source used by this site and requires Git. For browser examples you can skip installation.
+Install Git and use Python 3.11 or newer in a fresh environment. The command below installs the version shown in the header. You can skip installation for the browser examples.
 
 <Install />
 
@@ -22,19 +24,23 @@ For local use, [download the photos and labels](/data/animals.zip) and extract t
 
 <Example name="data/open" live />
 
-Expect `detect`, three animal classes and one `train` split. Opening validates the labels immediately.
+The [`Dataset`](/api/dataset/) has three [classes](/api/dataset/#classes) and a single [split](/api/dataset/#splits). The [report](/api/dataset/#report) shows four labels per class.
 
 ## Plan a split
 
-There are six pairs of photos. Each pair lives in its own folder. The grouping callback assigns the two photos together.
+The 12 photos are grouped into six folders. [`group_by`](/api/dataset/#split-group_by) reads the folder name from each path so [`Dataset.split`](/api/dataset/#split) keeps each pair together.
 
 <Example name="data/split" live />
 
-With equal weights you get three pairs per split. Try changing the weights to `0.8` and `0.2`. Can six indivisible pairs give exactly that ratio?
+The output shows three folders in `train` and three in `val`. Try changing the [weights](/api/dataset/#split-ratios) to `0.8` and `0.2`. Count how many pairs move to training.
 
 ## Save your work
 
-The original images stay where they are. [Export the plan](/exploration/export/) locally to create a training directory. You can also [inspect the labels](/plotting/datasets/) or [train a first model](/training/train/).
+Run this script locally to recreate the split in a new folder. To keep a ratio you tried in the browser, use the same weights here.
+
+<Example name="data/export" />
+
+[`export`](/api/dataset/#export) writes the 12 photos and their labels into `animals-split`. The first line of output gives the path to the [training configuration](/api/dataset/#data_yaml). When [`training_ready`](/api/dataset/#training_ready) is true, you can [train a model](/training/train/) on that split.
 
 ## About this project
 

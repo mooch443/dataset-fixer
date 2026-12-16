@@ -16,7 +16,9 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from PIL import Image
 
+from ._display import Printable
 from .models import DatasetMetadata, Sample, Task
+from .sources import filesystem_path
 from .utils import IMAGE_SUFFIXES, VIDEO_SUFFIXES, sha256_file, slugify, to_jsonable
 from .visualization import MarkerStyle, VisualizationOptions, annotation_item, annotations_from_values
 
@@ -94,7 +96,7 @@ def export_video(dataset: Dataset, *, clip_id, fps, destination, annotations, ma
                                 if annotations and dataset.format == "semantic_masks" else None) for s in samples])
         digest = hashlib.sha256(json.dumps(to_jsonable(content), sort_keys=True).encode()).hexdigest()[:24]
         destination = cache_root() / "videos" / f"{slugify(clip_id)}-{digest}.mp4"
-    destination = Path(destination).expanduser().resolve()
+    destination = filesystem_path(destination).resolve()
     if destination.suffix.lower() != ".mp4":
         raise ValueError("Video destination must be an .mp4 file")
     if destination.exists() and not cached and not overwrite:
@@ -156,7 +158,7 @@ def export_video(dataset: Dataset, *, clip_id, fps, destination, annotations, ma
 
 
 @dataclass(frozen=True)
-class VideoPrediction:
+class VideoPrediction(Printable):
     """Saved predictions for one video, without retaining decoded frames.
 
     Parameters:
@@ -185,7 +187,7 @@ class VideoPrediction:
 
 
 @dataclass(frozen=True)
-class VideoPredictionResult:
+class VideoPredictionResult(Printable):
     """Video artifacts returned by Model.predict, in input order.
 
     ``result[0].video_path`` and ``result[0].csv_path`` locate the first pair.
@@ -224,11 +226,11 @@ class VideoPredictionResult:
 def video_sources(source: Any) -> tuple[Path, ...] | None:
     """Recognize homogeneous video requests; leave image normalization intact."""
     if isinstance(source, (str, Path)):
-        path = Path(source).expanduser().resolve()
+        path = filesystem_path(source).resolve()
         paths = sorted(p for p in path.rglob("*") if p.is_file()
                        and p.suffix.lower() in IMAGE_SUFFIXES | VIDEO_SUFFIXES) if path.is_dir() else [path]
     elif isinstance(source, Sequence) and source and all(isinstance(p, (str, Path)) for p in source):
-        paths = [Path(p).expanduser().resolve() for p in source]
+        paths = [filesystem_path(p).resolve() for p in source]
     else:
         return None
     if not any(p.suffix.lower() in VIDEO_SUFFIXES for p in paths):
@@ -244,7 +246,7 @@ def video_sources(source: Any) -> tuple[Path, ...] | None:
 
 
 def video_destination(source: Any, paths: tuple[Path, ...]) -> Path:
-    anchor = Path(source).expanduser().resolve() if isinstance(source, (str, Path)) else paths[0]
+    anchor = filesystem_path(source).resolve() if isinstance(source, (str, Path)) else paths[0]
     return anchor.with_name(f"{anchor.stem}-predictions")
 
 
@@ -295,7 +297,7 @@ def predict_videos(model, source, paths, *, destination, markers, predict_kwargs
     """Stage complete video/CSV pairs atomically using bounded image batches."""
     if markers is not None and not isinstance(markers, MarkerStyle):
         raise TypeError("markers must be a MarkerStyle or None")
-    root = Path(destination).expanduser().resolve() if destination is not None else video_destination(source, paths)
+    root = filesystem_path(destination).resolve() if destination is not None else video_destination(source, paths)
     if root.exists() and (not root.is_dir() or any(root.iterdir())):
         raise FileExistsError(f"Prediction destination is not empty: {root}")
     root.parent.mkdir(parents=True, exist_ok=True)

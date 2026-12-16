@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -54,7 +55,15 @@ def git(*args):
 
 
 def source_revision():
-    # The source checkout can be a historical tag while the docs harness stays current.
+    # Prepare a release before its tag exists. Read the framework checkout's
+    # quickstart so historical builds use their own release, too.
+    readme = (SRC.parent / "README.md").read_text(encoding="utf-8")
+    target = re.search(r"^pip install git\+https://github\.com/mooch443/dataset-fixer\.git@(v\d+(?:\.\d+)+)$",
+                       readme, re.MULTILINE)
+    if target and not git("tag", "--list", target[1]):
+        return target[1], target[1]
+
+    # Once tagged, link to the exact commit behind the release.
     revision = git("rev-parse", "HEAD")
     release = git("describe", "--tags", "--match", "v[0-9]*", "--abbrev=0", "--always")
     ref = revision

@@ -4,8 +4,10 @@ import argparse
 from collections import Counter
 from contextlib import chdir, redirect_stdout
 from io import StringIO
+from functools import partial
 import json
 import os
+import shutil
 from pathlib import Path
 from runpy import run_path
 from tempfile import TemporaryDirectory
@@ -13,9 +15,13 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from PIL import Image
 
+import data_usage
+from previews import record
+from usage import RECIPES, script
+
 DOCS = Path(__file__).resolve().parent
 EXAMPLES = DOCS / "examples" / "data"
-FIGURES = DOCS / "public" / "figures" / "data"
+FIGURES = Path(os.environ.get("FIXER_DATA_FIGURES", DOCS / "public/figures/data")).resolve()
 ARCHIVE = DOCS / "public" / "data" / "animals.zip"
 EXECUTIONS = Counter()
 GROUPS = {
@@ -31,12 +37,10 @@ GROUPS = {
 def refresh_data(cache):
     """Keep the upstream test frames in pairs and their YOLO annotations unchanged."""
     import yaml
-    from dataset_fixer import Dataset, MarkerStyle
     from dataset_fixer.public_examples import (
         CLASS_NAMES, SAWIT_COMMIT, SAWIT_LICENSE, SAWIT_REPOSITORY, _download, _raw_url,
     )
     from dataset_fixer.utils import sha256_file
-    from dataset_fixer.visualization import render_annotated_sample
 
     source = {
         "dataset": "SAWIT",
@@ -73,7 +77,6 @@ def refresh_data(cache):
                 image.save(images / photo.name, quality=86, optimize=True)
             (labels / label.name).write_bytes(label.read_bytes())
     (root / "SOURCE.json").write_text(json.dumps(source, indent=2) + "\n")
-    dataset = Dataset.open(root, progress=False, workers=1)
     ARCHIVE.parent.mkdir(parents=True, exist_ok=True)
     ARCHIVE.with_name("SAWIT-LICENSE.txt").write_bytes(license_text)
     with ZipFile(ARCHIVE, "w") as archive:
@@ -81,36 +84,51 @@ def refresh_data(cache):
             if path.is_file():
                 archive.writestr(ZipInfo(path.as_posix()), path.read_bytes(), compress_type=ZIP_DEFLATED)
 
-    # Render the official box on a full-resolution crop using the same painter as Dataset.visualize.
-    hero = next(s for s in dataset._samples if s.image_path.name == "IMG-Bird-10.jpeg")
-    FIGURES.mkdir(parents=True, exist_ok=True)
-    with Image.open(cache / "upstream" / "images" / hero.image_path.name) as image:
-        for annotated in (False, True):
-            preview = render_annotated_sample(
-                hero, dataset.task, dataset._metadata, image=image, resize_to=image.size,
-                markers=MarkerStyle(color="#d5ff43", show_boxes=annotated, label_size=34),
-                line_width=5, outline_width=5,
-            )
-            filename = "animal-annotated.jpg" if annotated else "animal.jpg"
-            preview.crop((320, 150, 1280, 750)).save(FIGURES / filename, quality=92, optimize=True)
-
 
 def run(name):
     source = EXAMPLES / f"{name}.py"
     print(f"Running {source.name}", flush=True)
-    with redirect_stdout(StringIO()) as output:
-        scope = run_path(str(source))
+    output = StringIO()
+    with redirect_stdout(StringIO()) as logs:
+        # Keep printed results separate from progress logs. The audit example
+        # uses pprint and dry-run export writes its plan directly to stdout.
+        direct = {} if name in {"duplicates", "dry_run"} else {"print": partial(print, file=output)}
+        scope = run_path(str(source), init_globals=direct)
+    if not direct:
+        output = logs
     expected = source.with_suffix(".txt")
-    if expected.exists() and not EXECUTIONS[name]:
-        assert output.getvalue() == expected.read_text(), f"Sample output changed for {name}"
+    if not EXECUTIONS[name]:
+        # Reports are shown as images instead of the terminal's local file paths.
+        lines = [line for line in output.getvalue().splitlines() if not line.startswith("Visualization: ")]
+        record(f"data/{name}", "\n".join(lines))
+        if expected.exists():
+            assert "\n".join(lines) == expected.read_text().rstrip(), f"Sample output changed for {name}"
     EXECUTIONS[name] += 1
     return scope
 
 
+def check_scripts():
+    """Only the public input archive is present when a reader starts a data script."""
+    for name in sorted(RECIPES):
+        if not name.startswith("data/"):
+            continue
+        print(f"Checking standalone {name}", flush=True)
+        with TemporaryDirectory() as working, chdir(working):
+            with ZipFile(ARCHIVE) as archive:
+                archive.extractall()
+            program = compile(script(name), f"{name}.py", "exec")
+            with redirect_stdout(StringIO()):
+                exec(program, {"__name__": "__main__"})
+
+
 def check_plot(filename, expected_size, publish):
     def check_size(image, size):
-        # Text trimming gives the overview one extra row on Linux vs macOS.
-        tolerance = 1 if filename == "overview.png" else 0
+        # Font metrics affect the trimmed height of native chart reports.
+        tolerance = 4 if filename in ("overview.png", "comparison.png", "annotations.png") else 0
+        if filename == "duplicate.png":
+            # The audit title sets the width on hosts with a wide default font.
+            assert abs(image.width - size[0]) <= 105 and abs(image.height - size[1]) <= 4, image.size
+            return
         assert image.width == size[0] and abs(image.height - size[1]) <= tolerance, (filename, image.size, size)
 
     with Image.open(filename) as image:
@@ -121,7 +139,8 @@ def check_plot(filename, expected_size, publish):
         if publish is None:  # Additional input geometries have no published screenshots.
             return
         image = image.convert("RGB")
-        image.thumbnail((1152, 1152), Image.Resampling.LANCZOS)
+        if filename not in ("overview.png", "comparison.png", "annotations.png"):
+            image.thumbnail((1152, 1152), Image.Resampling.LANCZOS)
         if publish:
             image.save(FIGURES / filename, optimize=True)
         with Image.open(FIGURES / filename) as figure:
@@ -148,10 +167,22 @@ def check_shared(task, publish=None):
     assert audit["status"] == "passed"
     sample = run("inspect_samples")["sample"]
     assert sample.splits == ("train",)
+    check_plot("selection.png", (1828, 782), publish)
+    if task == "detect":
+        # Capture the same in-memory chart a notebook displays, using the native renderer.
+        from dataset_fixer import static_rendering
+        display = static_rendering.display_chart
+        try:
+            static_rendering.display_chart = lambda chart, destination: static_rendering.save_chart(chart, "annotations.png")
+            run("visualize")
+        finally:
+            static_rendering.display_chart = display
+        check_plot("annotations.png", (1828, 3008), publish)
+    else:
+        run("visualize")
     run("plot")
     check_plot("preview.png", (1828, 782), publish)
-    run("report")
-    overview_size = (1440, 1358)
+    overview_size = (2400, 2126)
     if task != "detect":
         # Exports already include a report. Dataset.report reuses it at its original size.
         with Image.open(dataset.location / "reports" / "plots.png") as report:
@@ -162,6 +193,8 @@ def check_shared(task, publish=None):
         assert dataset.format == "semantic_masks"
         return
 
+    reopened = run("sources")["reopened"]
+    assert reopened.image_dirs == dataset.image_dirs and reopened.task == dataset.task
     groups = run("split")["groups"]
     assert {g["split"] for g in groups.values()} == {"train", "val"}
     assert all(group["size"] == 2 for group in groups.values())
@@ -177,8 +210,27 @@ def check_shared(task, publish=None):
     saved = run("export")["saved"]
     assert saved.training_ready and saved.data_yaml.is_file()
     assert len(saved.trace().samples) == 2 * len(groups)
+    duplicates = run("duplicates")
+    clean = duplicates["clean"]
+    assert clean.validation_audit["counts_by_category"] == {"Resolved cross-split duplicate": 1}
+    assert "kept" in clean.warnings[0] and "excluded" in clean.warnings[0]
+    assert (Path("overlap/train/images") / duplicates["photo"].name).is_file()
+    assert len(clean.trace().samples) == len(saved.trace().samples)
+    if task == "detect":
+        assert duplicates["photo"].name == "IMG-Bird-10.jpeg"
+        check_plot("duplicate.png", (948, 1090), publish)
+    comparison = run("report")["comparison"]
+    assert sum(comparison.splits.images_before) == sum(comparison.splits.images_after) == 2 * len(groups)
+    if task == "detect":
+        assert comparison.splits.set_index("split").images_after.to_dict() == {"train": 6, "val": 6}
+        check_plot("comparison.png", (2400, 3504), publish)
+    else:
+        with Image.open("comparison.png") as image:
+            assert image.width == 2400 and image.height >= 1200
+            image.verify()
     augmented = run("augment")["saved"]
     assert len(augmented.trace().samples) == 4 * len(groups)
+    check_plot("augment.png", (1212, 746), publish)
 
 
 def check(publish):
@@ -187,11 +239,25 @@ def check(publish):
     with ZipFile(ARCHIVE) as archive:
         archive.extractall()
     assert (Path("animals") / "LICENSE").read_bytes() == ARCHIVE.with_name("SAWIT-LICENSE.txt").read_bytes()
+    run("cover")
+    if publish:
+        FIGURES.mkdir(parents=True, exist_ok=True)
     for frame in ("animal.jpg", "animal-annotated.jpg"):
+        if publish:
+            shutil.copyfile(frame, FIGURES / frame)
         with Image.open(FIGURES / frame) as image:
             assert image.size == (960, 600)
             image.verify()
     check_shared("detect", publish)
+    data_usage.check_trace(run)
+    data_usage.check_shared(run, "detect")
+    run("tiles")
+    from dataset_fixer import Dataset
+    for task in ("detect", "segment", "pose", "polo"):
+        tiles = Dataset.open(f"tiles-{task}")
+        assert tiles.task.value == task
+        assert len(tiles.trace().tiles) == (35 if task == "detect" else 16)
+        check_plot(f"tiles-{task}.png", (1828, 746), publish)
     pose = run("synthetic")["scenes"]
     assert pose.task.value == "pose"
     check_plot("pose.png", (1596, 974), publish)
@@ -212,6 +278,8 @@ def check(publish):
     assert masks.format == "semantic_masks"
     check_plot("masks.png", (1212, 782), publish)
 
+    data_usage.check(run)
+
     # Exercise the exact same snippets on other input geometries. Use small independent
     # clips as groups so the split and export examples cover both sides of each pair.
     for task in ("pose", "polo", "segment", "semantic_masks"):
@@ -230,6 +298,7 @@ def check(publish):
                     visualize=False, progress=False,
                 )
             check_shared(task)
+            data_usage.check_shared(run, task)
     missing = {path.stem for path in EXAMPLES.glob("*.py")} - EXECUTIONS.keys()
     assert not missing, f"Untested examples: {sorted(missing)}"
     print(f"Verified {len(EXECUTIONS)} examples in {EXECUTIONS.total()} runs "
@@ -249,6 +318,7 @@ def main():
             with TemporaryDirectory(dir=working) as staging, chdir(staging):
                 refresh_data(cache)
         check(args.figures)
+        check_scripts()
 
 
 if __name__ == "__main__":

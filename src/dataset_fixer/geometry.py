@@ -9,6 +9,7 @@ from typing import Any, Literal, Mapping, Sequence, TypeVar
 
 from PIL import Image
 
+from ._display import Printable
 from .errors import DatasetValidationError, ValidationIssue
 
 
@@ -109,7 +110,7 @@ def normalize_factor(value: Any, *, field: str = "upscale_factor") -> int | None
 
 
 @dataclass(frozen=True)
-class Geometry:
+class Geometry(Printable):
     """Normalized source-tile, scale, and adapter-input geometry.
 
     Parameters:

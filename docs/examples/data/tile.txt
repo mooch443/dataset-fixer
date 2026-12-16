@@ -1,0 +1,3 @@
+tile pending export
+Tile size 256
+Overlap 0.25

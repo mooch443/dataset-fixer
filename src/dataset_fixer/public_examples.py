@@ -15,6 +15,8 @@ from typing import Any
 
 import yaml
 
+from .sources import filesystem_path
+
 SAWIT_REPOSITORY = "https://github.com/dtnguyen0304/sawit"
 SAWIT_COMMIT = "8dd9e2a0b08879f78b293d50e9b59bb24bcdfcc0"
 SAWIT_LICENSE = "MIT"
@@ -31,7 +33,7 @@ def download_sawit_examples(root: str | Path, *, images_per_class: int = 8) -> d
 
     if images_per_class < 4:
         raise ValueError("images_per_class must be at least 4")
-    root = Path(root).expanduser().resolve()
+    root = filesystem_path(root).resolve()
     cache = root / "upstream"
     unsplit = root / "sawit_unsplit"
     fixed = root / "sawit_fixed"

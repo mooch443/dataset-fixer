@@ -1,0 +1,3 @@
+split  images_before  images_after
+train             12             6
+  val              0             6

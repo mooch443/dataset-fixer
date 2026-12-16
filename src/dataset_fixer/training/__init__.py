@@ -31,8 +31,10 @@ def train(dataset: Dataset | str | Path, *, type: ModelTypes | str | None = None
         version: Installed YOLO architecture generation, or nnU-Net version 2.
         s: Installed native model size/variant selector.
         model_type: Explicit task override; None infers validated annotations.
-        weights: Best weights, bundle, W&B run, or Model initializing a fresh optimizer.
-        resume: Full-state checkpoint or bundle; mutually exclusive with weights.
+        weights: Local or ``gdrive:`` checkpoint, model bundle, W&B run, or
+            Model initializing a fresh optimizer.
+        resume: Full-state checkpoint or bundle from the same supported sources,
+            for example ``gdrive:backups/run/model.zip``. Omit weights when resuming.
         backbone: Identity encoder name or registered custom model instance.
         config: Shared training settings and advanced native backend options.
         augmentations: Backend-native augmentation configuration, shared with preview.

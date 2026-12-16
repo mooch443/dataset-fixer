@@ -1,0 +1,48 @@
+---
+title: "Experiment tracking and backups"
+description: "Track experiments with Weights & Biases (CoreWeave), open a W&B run and recover model bundles from Google Drive."
+---
+
+import Example from '../../../components/Example.astro';
+
+Use [Weights & Biases (CoreWeave)](https://site.wandb.ai/experiment-tracking/) to compare runs and keep model artifacts. Use [Google Drive](#google-drive-backups) to keep a recoverable ZIP independently of W&B. The examples below run locally and leave your accounts untouched.
+
+## Log an offline experiment
+
+This script trains a detector on two synthetic clips and predicts on two more. Record which backend handled the task and how many images were in the validation set.
+
+<Example name="models/wandb_offline" />
+
+[`reporting.configure`](/api/wandb/configure/) writes the run configuration. `run.log` records six images from the two held-out clips. With `mode="offline"` you can inspect the run files in the local `wandb` folder.
+
+## Track a training run
+
+Give the experiment a project and a display name with [`WandbConfig`](/api/wandbconfig/). This example prints the settings of a [`TrainingSession`](/api/trainingsession/) before starting any jobs.
+
+<Example name="models/tracking_config" />
+
+To publish a run, [sign in to W&B](https://docs.wandb.ai/models/ref/cli/wandb-login) first. In the [training script](/training/train/#fit-the-model), add `wandb=tracking` to [`TrainingSession`](/api/trainingsession/#init-wandb) alongside `checkpointing`. Training then logs to the configured project. Use [`WandbConfig(run=run)`](/api/wandbconfig/#run) if you already have an active run.
+
+## Publish a model artifact
+
+If you trained locally, [`reporting.upload`](/api/wandb/upload/) can attach the [completed bundle](/inference/models/#open-a-saved-bundle) to a run. Try the offline case first.
+
+<Example name="models/upload" />
+
+Offline, [`published.uploaded`](/api/bundle/bundle/#uploaded) stays false and the file at [`published.path`](/api/bundle/bundle/#path) remains available locally. To publish for real, select your project and change `mode="offline"` to `mode="online"`. This sends the supplied ZIP, which may contain the optimizer state. For automatic publication during training, [`wandb_contents`](/api/checkpointconfig/#wandb_contents) defaults to `"best"`. Choose `"full"` if you also need resume state.
+
+## Load a run
+
+Copy the URL of a run with a saved model. For `https://wandb.ai/team/project/runs/run123`, the last component is the run ID. Replace `team`, `project` and `run123` with the values from your URL.
+
+In the [loading example](/inference/models/), use `Model("wandb:team/project/run123")` or `Model("https://wandb.ai/team/project/runs/run123")`. The [`source`](/api/model/#init-source) selects the weights to download. If the run contains several bundles, choose one with [`Model.load_many`](/api/model/#load_many) and `{"source": "wandb:team/project/run123", "run_file": "animals-model.zip"}`.
+
+## Google Drive backups
+
+`gdrive:` starts at the root of your mounted or synced My Drive. In Colab, mount Drive at `/content/drive` so that `/content/drive/MyDrive` exists. On a desktop, set `DATASET_FIXER_GDRIVE_DIR` to your local sync folder.
+
+The complete script creates a private `MyDrive` folder for this example. It trains a detector, then starts a second run from its [best weights](/api/trainingresult/#best_weights). [`backup_dir`](/api/checkpointconfig/#backup_dir) sets the parent folder. The [run directory](/api/trainingconfig/#output_dir) supplies the name `field-test`.
+
+<Example name="models/drive_backup" />
+
+The first line of output compares the [verified backup digest](/api/trainingresult/#copied_digest) to the [local ZIP checksum](/api/bundle/bundle/#sha256). The second identifies the model loaded from `MyDrive/backups/field-test/model.zip`. For a real backup, remove the sample folder setup and choose a unique run directory for each experiment.

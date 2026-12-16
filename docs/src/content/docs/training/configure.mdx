@@ -1,52 +1,52 @@
 ---
 title: "Configuration and augmentation"
-description: "Control compute, augmentation and repeatability without losing model-specific settings."
+description: "Set the input size and batch size, then preview training augmentations."
 ---
 
+import Figure from '../../../components/Figure.astro';
 import Example from '../../../components/Example.astro';
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-Start from the [training example](/training/train/). Use [`TrainingConfig`](/api/trainingconfig/) for shared settings. The training session owns [checkpointing](/training/checkpoints/) independently of the optimizer.
+This script creates the [`TrainingConfig`](/api/trainingconfig/) and [`CheckpointConfig`](/api/checkpointconfig/) used in the training examples. You can inspect them without starting a training run.
 
 <Example name="models/config" />
 
 ## Size the run
 
-| Setting | How to choose |
-| --- | --- |
-| `resolution` | Match the feature scale and backend stride. RF-DETR pose requires a multiple of 24. |
-| `batch_size` | Start small and increase until throughput levels off or memory gets tight. |
-| `workers` | Zero keeps data loading in the main process. Increase only if decoding limits training. |
-| `seed` | Record it alongside the dataset fingerprint, model revision and software versions. |
-| `epochs` | With `resume`, this is the total, including completed epochs. |
+- [`epochs=1`](/api/trainingconfig/#epochs) runs one training epoch to check the setup.
+- [`batch_size=2`](/api/trainingconfig/#batch_size) processes two images at a time.
+- [`resolution=96`](/api/trainingconfig/#resolution) starts with 96-pixel inputs. The [training tabs](/training/train/#fit-the-model) change this for models that need a different input size.
+- [`output_dir="run"`](/api/trainingconfig/#output_dir) saves files in the `run` folder. Choose a fresh folder for each experiment.
 
-Use `backend_options` for native options. A conflicting native alias for a shared option raises an error. Start with a new `output_dir` for each experiment.
+The [`CheckpointConfig`](/api/checkpointconfig/) sets [`every_n_epochs=1`](/api/checkpointconfig/#every_n_epochs) so the session can [back up checkpoints](/training/checkpoints/) after each epoch.
 
-<details>
-<summary>Prepare semantic masks for a native trainer</summary>
+## Check the effective settings
 
-[`convert.prepare`](/api/convert/prepare/) caches converted data and records the image interpolation and mask mapping. Choose a [target format](/api/convert/kind/) and set `native_tile_size` to the largest expected source dimensions. Smaller images resize together with their masks. Larger inputs raise by default. With `errors="skip"`, review `preparation-skips.json` before training.
-
-For lossy binary JPEG masks, check `mask_threshold` against the source values. Prepare instance labels from the original annotations, since a foreground union loses instance boundaries.
-</details>
-
-## Preview the actual augmentation
-
-[`Dataset.visualize`](/api/dataset/#visualize) accepts the same `augmentations` and training configuration as [`train`](/api/train/). Inspect a few transformed annotations before training. `augmentation_samples=0` disables automatic preview grids.
+Each [training script](/training/train/#fit-the-model) includes its own copy of this configuration and uses `replace` for model-specific settings.
 
 <Tabs syncKey="model">
   <TabItem label="YOLO">
-    Combine native settings and an Albumentations list in one augmentation dictionary. Omitted keys retain native defaults. An empty list under `"augmentations"` disables only the Albumentations stage. Configure `mosaic`, `mixup` and `fliplr` separately. The preview shows the initial pipeline, before training schedules such as `close_mosaic` take effect.
+    YOLO keeps the 96-pixel inputs and batch of two. The [starting weights](/api/train/#weights) come from the local file `initial.pt`.
   </TabItem>
   <TabItem label="RF-DETR">
-    Put transforms such as `HorizontalFlip` in the augmentation dictionary and optimizer settings such as `lr_encoder` in `backend_options`. Supply Lightning arguments inside `backend_options["trainer_options"]`. Lightning may run a validation sanity check before training. Check the progress bar if an epoch 1 validation table appears unexpectedly early.
+    The fit step sets [`resolution`](/api/trainingconfig/#resolution) to 288 for all three tasks. It limits training to a single batch to keep the example short.
   </TabItem>
   <TabItem label="nnU-Net">
-    Use the native callable augmentation configuration for paired images and masks.
+    The semantic mask example uses 64-pixel inputs and a [batch size](/api/trainingconfig/#batch_size) of one.
   </TabItem>
   <TabItem label="Identification">
-    Start from [`default_augmentations`](/api/id/default_augmentations/). Avoid transforms that remove the markings used to identify an individual. [Register a custom backbone](/api/id/register_backbone/) when you need a different encoder.
+    [`id.train`](/api/id/train/) processes two 96-pixel crops at a time. Its [backend options](/api/trainingconfig/#backend_options) start the encoder without pretrained weights.
   </TabItem>
 </Tabs>
 
-For a fixed augmented dataset shared across experiments, use [`Dataset.augment`](/exploration/transform/#edit-classes-and-augment) and export it once.
+## Preview training augmentations
+
+The short run disables previews with [`augmentation_samples=0`](/api/trainingconfig/#augmentation_samples). Change this to `3` in the training script to see three original images beside their transformed versions. Check that the labels move with the animals.
+
+## Save augmented photos
+
+To inspect exactly what will go into the training folder, [save augmented copies](/exploration/transform/#augment-the-training-set) before training. This script flips the 12 [sample photos](/loading/open/#sample-data) horizontally and changes their brightness and contrast.
+
+<Example name="data/augment" />
+
+<Figure name="data/augment" alt="The same bird before and after a horizontal flip">The orange box follows the bird as it changes direction. Keeping the [originals](/api/dataset/#augment-include_original) and adding [one copy](/api/dataset/#augment-copies) per photo gives 24 labeled images.</Figure>

@@ -7,41 +7,47 @@ import Example from '../../../components/Example.astro';
 import Figure from '../../../components/Figure.astro';
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-A task describes the labels. A format describes how those labels are stored. A polygon dataset and a dataset of foreground masks can both represent segmentation while retaining different information.
+## Open the YAML file
+
+Open the [sample photos](/loading/open/#sample-data) by folder first. Pass the resulting [`data_yaml`](/api/dataset/#data_yaml) path back to [`Dataset.open`](/api/dataset/#open-location) to load the same images from their configuration file.
+
+<Example name="data/sources" />
+
+The [format](/api/dataset/#format) is `yolo`. The [image directories](/api/dataset/#image_dirs) show that `animals/data.yaml` points to `animals/train/images`. If a folder looks empty, check that the path printed here contains your photos.
 
 ## Read labels
 
 <Tabs syncKey="task">
   <TabItem label="Detection">
-    YOLO rows contain a class, center coordinates, width and height. Coordinates are normalized. COCO boxes are measured in pixels. Use `task="detect"`.
+    [Plot the sample photos](/plotting/datasets/). Each box surrounds one animal. Use [`dataset.classes`](/api/dataset/#classes) to look up its class number.
+
+    <Figure name="data/preview" alt="Boxes around a lizard, a bird and a frog">The orange box in the middle marks a bird, class 2.</Figure>
   </TabItem>
   <TabItem label="Instance segmentation">
-    Each instance has its own polygon or COCO mask. Use `task="segment"` for ambiguous vector input. A polygon row stores alternating x and y values after the class.
+    In [the two-view example](/plotting/datasets/#recreate-the-instance-and-polo-views), [`task="segment"`](/api/synthetic/generate/#task) gives each animal its own outline.
+
+    <Figure name="data/segment" alt="Generated animals with separate instance outlines">Follow one outline to see which pixels belong together.</Figure>
   </TabItem>
   <TabItem label="Semantic segmentation">
-    Open the exported root or its `reports/dataset-info.json`. Inspect `mask_dirs` and `format == "semantic_masks"`. Each image in `train/images` has a matching single-channel PNG under `train/masks/0`. Background pixels have value `0` and foreground pixels have value `255`. The union discards class and instance identities.
+    The script generates labeled animals and [exports](/api/dataset/#export) one foreground mask per frame. It reopens the result and prints the [format](/api/dataset/#format) and [mask folders](/api/dataset/#mask_dirs).
 
-  <Example name="data/masks" />
-  <Figure name="data/masks" alt="Foreground masks over two generated scenes">The mask retains visible foreground, including disconnected regions.</Figure>
+    <Example name="data/masks" />
+    <Figure name="data/masks" alt="Foreground masks over two generated scenes">A foreground mask tells you where animals are, without distinguishing one animal from another.</Figure>
   </TabItem>
   <TabItem label="Pose">
-    Use `task="pose"`. A YOLO row includes a box and keypoints. The YAML `kpt_shape` specifies the number and dimensionality of those points.
+    The [pose example](/loading/synthetic/) marks two points on each animal.
+
+    <Figure name="data/pose" alt="Head and tail keypoints on simulated animals">The yellow point marks the head. The cyan point marks the tail.</Figure>
   </TabItem>
   <TabItem label="POLO">
-    Use `task="polo"` with `class radius x y` rows. Define a positive class radius in source pixels for every class in the YAML.
+    In [the two-view example](/plotting/datasets/#recreate-the-instance-and-polo-views), [`task="polo"`](/api/synthetic/generate/#task) marks each animal with a center point and radius.
+
+    <Figure name="data/polo" alt="Point locations and circles over simulated animals">The lime diamonds mark the centers of the circles.</Figure>
   </TabItem>
   <TabItem label="Identification">
-    Choose `format="identity_folders"` with a layout template, `"identity_manifest"` for a portable repository or `"trex_npz"` for TRex crops. Unmapped individuals can remain unlabeled. The example reserves one clip for testing.
+    [`synthetic.identity`](/api/synthetic/identity/) turns labeled scenes into crops of individual animals. Open the saved [identity manifest](/api/dataset/#open-format) and [reserve one clip](/api/dataset/#holdout) for testing. [`id.stats`](/api/id/stats/) counts the crops [by animal and split](/api/id/stats/#by).
 
-  <Example name="data/identity" />
-  <Figure name="data/crops" alt="Three individual crops held out for testing">Crops from the held-out clip.</Figure>
+    <Example name="data/identity" />
+    <Figure name="data/crops" alt="Three individual crops held out for testing">All three crops come from the reserved clip, clip-0002.</Figure>
   </TabItem>
 </Tabs>
-
-## Resolve a source
-
-Local folders and archives work with the same [loader](/api/dataset/#open). For a [Roboflow](https://roboflow.com/) export install the `roboflow` extra and pin a version with `roboflow:workspace/project/5`. The loader caches completed downloads. Set `ROBOFLOW_API_KEY` in the environment or Colab Secrets, or use the SDK's existing login.
-
-Use [model sources](/inference/models/) for checkpoint bundles and W&B runs.
-
-For an existing annotated dataset, [`id.from_dataset`](/api/id/from_dataset/) creates crops. Choose explicitly whether classes, annotation identity metadata or a callback determine the identity.

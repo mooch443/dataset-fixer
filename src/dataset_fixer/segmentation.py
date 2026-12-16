@@ -9,11 +9,12 @@ from PIL import Image, ImageDraw
 from shapely import make_valid
 from shapely.geometry import Polygon
 
+from ._display import Printable
 from .models import Annotation
 
 
 @dataclass(frozen=True)
-class PolygonRepairConfig:
+class PolygonRepairConfig(Printable):
     """Raster-first recovery settings for slit-encoded segmentation polygons.
 
     Parameters:

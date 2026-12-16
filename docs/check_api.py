@@ -7,7 +7,8 @@ import inspect
 import re
 import sys
 
-from generate_api import CONTENT, PACKAGE, SRC, inventory
+from generate_api import PACKAGE, SRC, inventory, reference_path
+from usage import USAGE
 
 
 def exported(key):
@@ -17,7 +18,9 @@ def exported(key):
 
 def check_signature(key, obj, page):
     name = key.split(".")[-1]
-    match = re.search(r"```python\n(?:\w+\.)?" + name + r"(\(.*?\).*?)\n```", page, re.S)
+    if inspect.isroutine(obj) and (key not in USAGE or f'apiKey="{key}"' not in page):
+        raise ValueError(f"Missing usage example for {key}")
+    match = re.search(r'```python wrap title="Signature"\n(?:\w+\.)?' + name + r"(\(.*?\).*?)\n```", page, re.S)
     if not match:
         raise ValueError(f"Missing signature for {key}")
     # Parse the displayed signature independently of the generator's parameter formatter.
@@ -53,6 +56,11 @@ def check_class(key, obj, page):
 
 def main():
     sys.path.insert(0, str(SRC))
+    # Validate both documented W&B spellings offline, without requesting a private run.
+    from dataset_fixer.model_sources import is_wandb_reference, normalize_wandb_run
+    for reference in ("wandb:team/project/run123", "https://wandb.ai/team/project/runs/run123"):
+        if not is_wandb_reference(reference) or normalize_wandb_run(reference) != "team/project/run123":
+            raise ValueError(f"Unrecognized model source in documentation: {reference}")
     expected = {"public_examples.download_sawit_examples"}
     for path in (SRC / PACKAGE).rglob("__init__.py"):
         namespace = ".".join(path.parent.relative_to(SRC).parts)
@@ -61,7 +69,7 @@ def main():
 
     checked = set()
     for key, entry in inventory().items():
-        page = (CONTENT / (entry.slug + ".md")).read_text(encoding="utf-8")
+        page = reference_path(entry.slug).read_text(encoding="utf-8")
         obj = exported(key)
         module, _, name = f"{PACKAGE}.{key}".rpartition(".")
         if f"\nfrom {module} import {name}\n" not in page:

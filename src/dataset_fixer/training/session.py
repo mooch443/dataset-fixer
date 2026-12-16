@@ -12,34 +12,21 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from .._display import Printable
 from ..bundle import Config, Outcome, create
 from ..geometry import Geometry
-from ..sources import _atomic_json, cache_root, in_colab, sha256_progress
+from ..sources import (
+    _atomic_json, cache_root, filesystem_path, in_colab,
+    sha256_progress, validate_drive_destination, verified_copy,
+)
 from ..utils import to_jsonable
 from ..wandb import _optional_logging, _run_available
 from .config import CheckpointConfig, Checkpoints, ModelTypes, TrainingEvent, WandbConfig
 from .selection import dataset_schema
 
 
-def verified_copy(source: Path, destination: Path) -> None:
-    """Preserve the last verified backup until the replacement is complete."""
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, name = tempfile.mkstemp(prefix=".copy-", dir=destination.parent)
-    os.close(descriptor)
-    temporary = Path(name)
-    try:
-        shutil.copyfile(source, temporary)
-        with temporary.open("rb") as handle:
-            os.fsync(handle.fileno())
-        if sha256_progress(source, progress=False) != sha256_progress(temporary, progress=False):
-            raise OSError(f"Backup verification failed: {destination}")
-        temporary.replace(destination)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
 @dataclass
-class TrainingResult:
+class TrainingResult(Printable):
     """Training outputs; normally created by train(), not constructed directly.
 
     Parameters:
@@ -106,6 +93,14 @@ class TrainingResult:
     _uploaded_best: Any = field(default=None, repr=False)
     _persisted_digest: str | None = field(default=None, repr=False)
 
+    def _display_items(self):
+        # Keep artifact paths visible without dumping trainer settings or a traceback.
+        for key in ("selection", "output_dir", "best_weights", "resumable_checkpoint",
+                    "best_epoch", "best_value", "bundle", "finished"):
+            yield key, getattr(self, key)
+        if self.error:
+            yield "error", "See result.error for the traceback"
+
     @property
     def _best_selection(self):
         if self.best_weights is None:
@@ -165,7 +160,7 @@ class TrainingResult:
         """Called strictly after native writers. Immutable snapshots survive stripping."""
         if self.checkpoint_provider is not None:
             checkpoints = self.checkpoint_provider.checkpoints(trainer, checkpoints)
-        paths = {role: Path(path) for role, path in (("best", checkpoints.best), ("latest", checkpoints.latest)) if path is not None}
+        paths = {role: filesystem_path(path) for role, path in (("best", checkpoints.best), ("latest", checkpoints.latest)) if path is not None}
         frozen = {}
         for role, path in paths.items():
             if not path.is_file():
@@ -368,7 +363,7 @@ class TrainingResult:
         digest = self.bundle.sha256
         if self.checkpoint_config.backup_dir and self.copied_digest != digest:
             try:
-                destination = Path(self.checkpoint_config.backup_dir) / self.output_dir.name / "model.zip"
+                destination = filesystem_path(self.checkpoint_config.backup_dir) / self.output_dir.name / "model.zip"
                 verified_copy(self.bundle.path, destination)
                 _atomic_json(destination.parent / "latest.json", {"bundle": destination.name, "sha256": digest})
                 self.copied_digest = digest
@@ -440,7 +435,7 @@ class TrainingResult:
         return safe
 
 
-class TrainingSession:
+class TrainingSession(Printable):
     """Own publication and finalization around short train/evaluate commands.
 
     Per-call train() overrides take precedence over session defaults. A session
@@ -498,8 +493,12 @@ class TrainingSession:
             settings = chosen
         else:
             provider, settings = chosen, chosen.config
-        output = Path(config.output_dir) if config.output_dir else cache_root() / "training" / f"{selection.family.name.lower()}-{uuid.uuid4().hex[:10]}"
-        output = output.expanduser().resolve()
+        folder = filesystem_path(settings.backup_dir) if settings.backup_dir else None
+        output = filesystem_path(config.output_dir) if config.output_dir else cache_root() / "training" / f"{selection.family.name.lower()}-{uuid.uuid4().hex[:10]}"
+        output = output.resolve()
+        validate_drive_destination(output)
+        if folder is not None:
+            validate_drive_destination(folder)
         output.mkdir(parents=True, exist_ok=False)
         selected_wandb = wandb if wandb is not None else self.wandb
         run, owns = None, False
@@ -523,10 +522,7 @@ class TrainingSession:
         result = TrainingResult(dataset, selection, config, output, self, settings, provider,
                                 (*self.callbacks, *callbacks), run, owns)
         self.results.append(result)
-        if settings.backup_dir:
-            folder = Path(settings.backup_dir)
-            if Path("/content/drive") in folder.parents and not Path("/content/drive/MyDrive").is_dir():
-                raise RuntimeError("Mount Google Drive before enabling a Drive checkpoint backup")
+        if folder is not None:
             print(f"Checking checkpoint backup directory: {folder}", flush=True)
             folder.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryFile(dir=folder) as probe:

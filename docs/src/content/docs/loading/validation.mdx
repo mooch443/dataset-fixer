@@ -1,28 +1,27 @@
 ---
 title: "Validation and repair"
-description: "Find bad annotations, duplicates across splits and polygon defects."
+description: "Check labels and inspect skipped images, repaired annotations and duplicate photos."
 ---
 
+import Figure from '../../../components/Figure.astro';
 import Example from '../../../components/Example.astro';
 
-Open a dataset with `deep=True` to hash image contents and detect byte-identical copies across splits. The example runs on the [camera-trap sample](/loading/open/#sample-data).
+[`Dataset.open`](/api/dataset/#open) checks the labels as it loads the images. With [`deep=True`](/api/dataset/#open-deep) it also looks for identical image files in different splits.
 
 <Example name="data/validate" live />
 
-## Investigate a failure
+## Read the audit
 
-The default `errors="raise"` raises [`DatasetValidationError`](/api/datasetvalidationerror/). Inspect `issues` for the source, line, offending value, expected schema and suggested fix. A box extending past the image boundary is a common sign that pixel coordinates were supplied where normalized values were expected.
+[`dataset.validation_audit`](/api/dataset/#validation_audit) records the result. For the [sample](/loading/open/#sample-data), all 12 photos pass. The loader skipped no images and repaired no labels. The loop prints any [`dataset.warnings`](/api/dataset/#warnings) on separate lines.
 
-When you explicitly choose `errors="skip"`, recoverable failures are omitted in memory. Inspect `warnings` before proceeding. An unusable class schema or a dataset with no valid images still fails. Skips can trigger native rendering, so run this option locally. For derived YOLO datasets the audit is recorded in `reports/dataset-info.json` under `audits.load_validation_audit`.
+## Keep a duplicate out of training
 
-## Keep duplicates in one split
+The complete script [splits the 12 photos equally](/exploration/export/#write-a-dataset-locally) between training and validation. It makes a second directory called `overlap` and deliberately copies one validation photo and its label into the training folders.
 
-Set `duplicate_splits=("test", "val", "train")` to prioritize held-out images. Include all three names once. The first split containing a duplicate keeps **all** its copies. The loader excludes copies in other splits from the dataset and future exports while leaving source files untouched. Inspect `warnings` for the affected paths.
+<Example name="data/duplicates" />
 
-This option enables SHA-256 hashing automatically. Adjacent video frames can look almost identical yet have different hashes. Use [grouping](/exploration/split/) to keep those frames together.
+[`duplicate_splits`](/api/dataset/#open-duplicate_splits) lists the splits in priority order. Putting `val` first protects the validation set. The loader keeps the bird there and excludes the training copy in memory. Both files stay on disk.
 
-## Repair polygons explicitly
+<Figure name="data/duplicate" alt="Validation report showing the bird photo kept in validation and excluded from training">The audit shows the photo responsible for `fixed_count = 1`. The warning names both copies of `IMG-Bird-10.jpeg`.</Figure>
 
-Passing [`PolygonRepairConfig(closing_kernel_px=5)`](/api/polygonrepairconfig/) rasterizes polygons with an even-odd fill, closes thin slits and reconstructs exterior rings and holes. Use a positive odd kernel. Leave `polygon_repair=None` to preserve geometry. Inspect the result before [exporting to a format that may lose holes](/exploration/export/).
-
-Repair runs on every polygon. Disconnected components become separate annotations, so check the instance count even if the foreground looks unchanged. Direct semantic-mask export preserves the reconstructed holes.
+[Export the clean dataset](/api/dataset/#export) to write the repaired split to a fresh directory. This check catches byte-identical files. For adjacent video frames, [group frames by recording](/exploration/split/) before splitting them.

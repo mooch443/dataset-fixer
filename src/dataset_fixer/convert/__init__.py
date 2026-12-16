@@ -19,10 +19,11 @@ import yaml
 from PIL import Image, ImageOps
 from tqdm.auto import tqdm
 
+from .._display import Printable
 from ..errors import DatasetValidationError, ValidationIssue
 from ..geometry import Geometry, normalize_size
 from ..io import annotation_to_yolo
-from ..sources import cache_root, fingerprint_files
+from ..sources import cache_root, filesystem_path, fingerprint_files
 from ..utils import slugify, to_jsonable
 
 if TYPE_CHECKING:
@@ -66,7 +67,7 @@ def _yolo_relative_path(sample: Any, *, flat: bool) -> Path:
 
 
 @dataclass(frozen=True)
-class Prepared:
+class Prepared(Printable):
     """Typed identity and paths for one reusable prepared dataset.
 
     Parameters:
@@ -1008,7 +1009,7 @@ def prepare(
     content_digest = _identity(dataset, target_kind, settings, progress=progress)
     resolved_dataset_id = dataset_id or (500 + int(content_digest[:8], 16) % 500)
     root = (
-        Path(destination).expanduser().resolve()
+        filesystem_path(destination).resolve()
         if destination is not None
         else cache_root() / "prepared" / target_kind.value / content_digest
     )

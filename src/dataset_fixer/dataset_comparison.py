@@ -17,6 +17,7 @@ from PIL import Image
 from .comparison.reporting import combine_report_plots
 from .models import DatasetMetadata, Sample, Task
 from .segmentation import rasterize_annotations
+from .sources import filesystem_path
 from .static_rendering import format_label, save_chart
 from .tabular import chart_data, frame, stable_sort
 from .utils import settings_fingerprint, sha256_file
@@ -263,7 +264,7 @@ def render_dataset_overview(
     if not options and existing.is_file():
         output = existing
         if destination is not None:
-            output = Path(destination).expanduser().resolve()
+            output = filesystem_path(destination).resolve()
             output.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(existing, output)
         if show:
@@ -715,7 +716,7 @@ def _classes(
 def _destination(destination: str | Path | None) -> Path | None:
     if destination is None:
         return None
-    path = Path(destination).expanduser().resolve()
+    path = filesystem_path(destination).resolve()
     if path.suffix.lower() == ".png":
         path.parent.mkdir(parents=True, exist_ok=True)
         return path

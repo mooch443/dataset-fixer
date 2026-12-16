@@ -1,4 +1,4 @@
-"""Internal source inference for :meth:`dataset_fixer.Model.load_many`."""
+"""Shared model source resolution for loading, training, previews and comparison."""
 
 from __future__ import annotations
 
@@ -20,7 +20,10 @@ from tqdm.auto import tqdm
 
 from .errors import DatasetValidationError, ValidationIssue
 from .geometry import Geometry, first_value, from_metadata
-from .sources import _atomic_json, cache_root, extract_archive, local_source, sha256_progress
+from .sources import (
+    _atomic_json, _is_colab_drive_file, cache_root, extract_archive,
+    filesystem_path, local_source, sha256_progress, source_basename,
+)
 
 if TYPE_CHECKING:
     from .model import Model
@@ -236,7 +239,7 @@ def _source_dataset_zip(*values: Mapping[str, Any]) -> str | None:
     selected = first_value(*candidates)
     if selected is None:
         return None
-    return Path(str(selected)).name
+    return source_basename(str(selected))
 
 
 def _manifest_geometry(manifest: Mapping[str, Any], source: str) -> Geometry:
@@ -447,11 +450,18 @@ def _resolve_bundle(path: Path, *, name: str | None, progress: bool) -> Resolved
     )
 
 
+_WANDB_URL = re.compile(r"(?:https?://)?(?:www\.)?wandb\.ai/")
+
+
+def is_wandb_reference(value: str) -> bool:
+    return value.startswith("wandb:") or _WANDB_URL.match(value) is not None
+
+
 def normalize_wandb_run(value: str) -> str:
     raw = value.strip()
     if raw.startswith("wandb:"):
         raw = raw.removeprefix("wandb:").strip("/")
-    if "wandb.ai/" in raw:
+    if _WANDB_URL.match(raw):
         parsed = urlparse(raw if "://" in raw else f"https://{raw}")
         parts = [part for part in parsed.path.split("/") if part]
     else:
@@ -465,14 +475,16 @@ def normalize_wandb_run(value: str) -> str:
     return "/".join(parts)
 
 
-def _wandb_option(run: Any, source: str) -> dict[str, str]:
+def wandb_run_url(source: str, *, run: Any = None) -> str:
     """Return the canonical run URL while replacing aliases with ``run.id``."""
 
-    if run is None:
-        return {}
     entity, project, supplied = normalize_wandb_run(source).split("/")
     run_id = str(getattr(run, "id", "") or supplied).strip()
-    return {"wandb": f"https://wandb.ai/{entity}/{project}/runs/{run_id}"}
+    return f"https://wandb.ai/{entity}/{project}/runs/{run_id}"
+
+
+def _wandb_option(run: Any, source: str) -> dict[str, str]:
+    return {"wandb": wandb_run_url(source, run=run)} if run is not None else {}
 
 
 def _wandb_file(run: Any, requested: str | None) -> Any:
@@ -695,14 +707,18 @@ def _download_wandb_file(
             close()
 
 
-def _checkpoint_metadata(path: Path) -> dict[str, Any]:
-    values: dict[str, Any] = {}
-    for candidate in (
+def _checkpoint_metadata_files(path: Path) -> tuple[Path, ...]:
+    return (
         path.with_suffix(".json"),
         path.parent / "model_metadata.json",
         path.parent / "metadata.json",
         path.parent / "bundle_manifest.json",
-    ):
+    )
+
+
+def _checkpoint_metadata(path: Path) -> dict[str, Any]:
+    values: dict[str, Any] = {}
+    for candidate in _checkpoint_metadata_files(path):
         if candidate.is_file():
             values.update(_read_json(candidate))
     try:
@@ -846,7 +862,7 @@ def resolve_model_source(
     run_file: str | None = None,
     progress: bool = True,
 ) -> ResolvedModelSource:
-    """Infer and locally resolve one supported model source."""
+    """Resolve local, gdrive: and W&B sources for all model-consuming APIs."""
 
     from .model import Model
 
@@ -866,13 +882,15 @@ def resolve_model_source(
         raise TypeError("weights must be a model path, W&B reference, or dataset-fixer Model")
     raw = str(source)
     run = None
-    if raw.startswith("wandb:") or "wandb.ai/" in raw:
+    if is_wandb_reference(raw):
         source_key = f"wandb:{normalize_wandb_run(raw)}"
         path, run = _download_wandb(source_key, requested=run_file, progress=progress)
         resolved_name = name or source_key
     else:
         source_key = raw
-        path = local_source(Path(source), progress=progress)
+        path = filesystem_path(source).resolve()
+        if not path.exists():
+            raise FileNotFoundError(path)
         resolved_name = name
     source_metadata = {}
     for provenance_path in (_artifact_provenance_path(path), path.with_suffix(path.suffix + ".artifact.json")):
@@ -980,6 +998,17 @@ def resolve_model_source(
         return replace(resolved, options={**resolved.options, "checkpoint": path.name},
                        manifest={**resolved.manifest, **source_metadata}, source=source_key)
     if path.suffix.lower() in {".pt", ".pth", ".ckpt"}:
+        # A detached cache copy would hide adjacent metadata and args.yaml.
+        # ZIPs use extract_archive's own cache, and folds stay with plans.json.
+        if _is_colab_drive_file(path) and not any(
+            candidate.is_file()
+            for candidate in (
+                *_checkpoint_metadata_files(path),
+                path.parent / "args.yaml",
+                path.parent.parent / "args.yaml",
+            )
+        ):
+            path = local_source(path, progress=progress)
         resolved = _resolve_checkpoint(
             path,
             name=resolved_name,
@@ -998,12 +1027,6 @@ def resolve_model_source(
         ValidationIssue(
             "Unsupported model source",
             value=str(path),
-            expected="a .pt file, nnU-Net folder, model bundle ZIP, or W&B run",
+            expected="a local or gdrive: checkpoint, nnU-Net folder, model bundle ZIP, or W&B run",
         )
-    )
-
-
-def is_wandb_reference(value: str) -> bool:
-    return value.startswith("wandb:") or bool(
-        re.match(r"https?://(?:www\.)?wandb\.ai/", value)
     )

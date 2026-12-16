@@ -1,5 +1,6 @@
 from dataset_fixer import Dataset
 
-dataset = Dataset.open("animals", workers=1, progress=False)
-path = dataset.report(destination="overview.png", width=1440, show=False)
-print(path)
+original = Dataset.open("animals")
+split = Dataset.open("animals-split")
+comparison = original.compare(split, destination="comparison.png")
+print(comparison.splits[["split", "images_before", "images_after"]].to_string(index=False))

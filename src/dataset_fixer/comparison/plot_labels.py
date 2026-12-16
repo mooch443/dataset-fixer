@@ -11,6 +11,9 @@ from typing import Any
 
 import altair as alt
 
+from .._display import Printable
+from ..model_sources import is_wandb_reference
+from ..sources import filesystem_path, source_basename
 from ..tabular import chart_data
 from ..utils import shorten_middle as _shorten_middle
 
@@ -39,7 +42,7 @@ _TRAINING_DATASET_PREFIX = re.compile(
 
 
 @dataclass(frozen=True)
-class ModelBadge:
+class ModelBadge(Printable):
     """One compact presentation badge for a model row or panel.
 
     text:
@@ -53,7 +56,7 @@ class ModelBadge:
 
 
 @dataclass(frozen=True)
-class ModelPresentation:
+class ModelPresentation(Printable):
     """Canonical display identity shared by every model-bearing figure.
 
     key:
@@ -110,14 +113,14 @@ def model_label(model: Any) -> str:
 
     if "sweep" in lowered_name:
         candidate = name
-    elif source.startswith("wandb:"):
+    elif is_wandb_reference(source):
         source_token = source.rsplit("/", 1)[-1]
         if _SHORT_RUN_PATTERN.fullmatch(source_token):
             candidate = source_token.split("_", 1)[0]
         else:
             candidate = source_token
     elif source:
-        candidate = Path(source).stem
+        candidate = Path(source_basename(source)).stem
     else:
         parts = name.split("__")
         candidate = parts[1] if len(parts) >= 2 else name
@@ -555,19 +558,13 @@ def _checkpoint_file_timestamp(
     row: Mapping[str, Any], source: str
 ) -> str | None:
     candidates = (row.get("path"), source)
-    path = next(
-        (
-            Path(str(value)).expanduser()
-            for value in candidates
-            if value and not str(value).startswith("wandb:")
-        ),
-        None,
-    )
-    if path is None:
-        return None
-    try:
-        stat = path.stat()
-    except OSError:
-        return None
-    created = float(getattr(stat, "st_birthtime", stat.st_mtime))
-    return datetime.fromtimestamp(created).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+    for value in candidates:
+        if not value or is_wandb_reference(str(value)):
+            continue
+        try:
+            stat = filesystem_path(str(value)).stat()
+        except (OSError, ValueError):
+            continue
+        created = float(getattr(stat, "st_birthtime", stat.st_mtime))
+        return datetime.fromtimestamp(created).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+    return None

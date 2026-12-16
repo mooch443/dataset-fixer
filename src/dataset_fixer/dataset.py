@@ -14,6 +14,7 @@ import pandas as pd
 from PIL import Image
 from tqdm.auto import tqdm
 
+from ._display import display_path
 from .artifacts import (
     DATASET_INFO_NAME,
     dataset_info_path,
@@ -51,6 +52,7 @@ from .planning import (
 )
 from .semantic_export import export_semantic_masks
 from .segmentation import PolygonRepairConfig
+from .sources import filesystem_path, resolve_dataset_source
 from .tabular import frame
 from .tiling import tile_dataset
 from .tracing import DatasetTrace, trace_dataset
@@ -242,8 +244,10 @@ class Dataset:
         """Load detection, semantic-mask, or explicitly selected identity data.
 
         Parameters:
-            location: Dataset root, YOLO YAML, COCO JSON, or a
-                ``reports/dataset-info.json`` semantic-mask manifest.
+            location: Dataset root, ZIP, YOLO YAML, COCO JSON, or a
+                ``reports/dataset-info.json`` semantic-mask manifest. A path
+                like ``gdrive:datasets/animals.zip`` starts in mounted My Drive
+                or the synced folder specified by ``DATASET_FIXER_GDRIVE_DIR``.
             task: Annotation task. Pass a :class:`Task` or one of ``"detect"``,
                 ``"segment"``, ``"pose"``, or ``"polo"`` when inference is
                 ambiguous.
@@ -289,17 +293,14 @@ class Dataset:
         if format is not None:
             raise ValueError(f"Unknown explicit input format: {format}")
 
-        # ZIP handling belongs to the internal source resolver so this public
-        # signature remains identical for directories, manifests, and archives.
-        from .sources import resolve_dataset_source
-
         duplicate_splits = _duplicate_split_order(duplicate_splits)
         deep = deep or duplicate_splits is not None
         if isinstance(workers, bool) or not isinstance(workers, int) or workers < 1:
             raise ValueError("workers must be a positive integer")
-        source_path = Path(location).expanduser()
-        requested = resolve_dataset_source(location, progress=progress)
-        if str(location).startswith("roboflow:"):
+        roboflow = str(location).startswith("roboflow:")
+        source_path = filesystem_path(location)
+        requested = resolve_dataset_source(location if roboflow else source_path, progress=progress)
+        if roboflow:
             source_name = str(location)
         elif source_path.suffix.lower() == ".zip":
             source_name = source_path.name
@@ -2126,7 +2127,7 @@ class Dataset:
             export_format = raw_format.lower()
             if export_format not in {"yolo", "semantic_masks"}:
                 raise ValueError("export formats must be 'yolo' and/or 'semantic_masks'")
-            normalized[export_format] = Path(destination).expanduser().resolve()
+            normalized[export_format] = filesystem_path(destination).resolve()
         if not normalized:
             raise ValueError("destinations must request at least one export format")
         if allow_lossy and "yolo" not in normalized:
@@ -2332,7 +2333,7 @@ class Dataset:
         Augmented image/target pairs share all regular visualization options.
 
         Parameters:
-            weights: Base model source: local checkpoint, bundle, W&B run, or
+            weights: Base model source: local or ``gdrive:`` checkpoint, bundle, W&B run, or
                 loaded dataset-fixer Model. W&B sources download automatically.
             augmentations: Native augmentation settings, identical to train().
                 None retains native defaults when preview mode is enabled.
@@ -2995,7 +2996,7 @@ class Dataset:
                     f"width {min(widths)}-{max(widths)} | "
                     f"height {min(heights)}-{max(heights)}"
                 )
-        lines.append(f"  location: {self.location}")
+        lines.append(f"  location: {display_path(self.location)}")
 
         if counts["mask_statistics"] is not None:
             mask_rows = [
@@ -3375,7 +3376,7 @@ class Dataset:
         }
         final_name = slugify(name or self.name)
         final_destination = (
-            Path(destination).expanduser().resolve()
+            filesystem_path(destination).resolve()
             if destination is not None
             else (base.location.parent / f"{final_name}__export__{settings_fingerprint(export_settings)}").resolve()
         )

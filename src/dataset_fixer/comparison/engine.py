@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from ..errors import DatasetValidationError, ValidationIssue
 from ..planning import callback_description
 from ..sahi_support import reject_legacy_sahi_settings, resolve_sahi_settings
+from ..sources import filesystem_path
 from ..tabular import frame
 from ..utils import environment_snapshot, settings_fingerprint, to_jsonable
 from .cache import (
@@ -203,7 +204,7 @@ def _compare_models(
         )
     )
     target = (
-        Path(destination).expanduser().resolve()
+        filesystem_path(destination).resolve()
         if destination
         else dataset.location / "evaluations" / fingerprint
     )

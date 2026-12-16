@@ -5,7 +5,7 @@ export ASTRO_TELEMETRY_DISABLED = 1
 .PHONY: docs docs-dev docs-check docs-prepare
 
 docs: docs-prepare
-	pnpm --dir docs exec astro build
+	$(PYTHON) docs/check_examples.py --publish build/fixer.potoo.dev
 	$(PYTHON) docs/scripts/check_links.py
 
 docs-dev: docs-prepare
@@ -23,4 +23,3 @@ docs-check: docs
 	$(PYTHON) docs/generate_api.py --check
 	$(PYTHON) docs/check_api.py
 	node docs/scripts/check_browser.mjs
-	$(PYTHON) docs/check_examples.py

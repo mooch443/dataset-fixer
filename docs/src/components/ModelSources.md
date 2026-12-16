@@ -1,0 +1,7 @@
+The first argument to [`Model`](/api/model/) is the [`source`](/api/model/#init-source). Use one of these forms.
+
+- **Local checkpoint** · `Model("weights/best.pt")` uses a path relative to the working directory. An absolute path works too. Keep the original file extension, such as `.pt`, `.pth` or `.ckpt`.
+- **Model ZIP** · `Model("animals-model.zip")` opens a [dataset-fixer model bundle](/api/bundle/create/) containing weights and a manifest. A ZIP of training images or a manually zipped checkpoint won’t work.
+- **Google Drive** · `Model("gdrive:models/local.pt")` reads `models/local.pt` inside My Drive. Mount Drive in Colab or set `DATASET_FIXER_GDRIVE_DIR` to your synced folder. An absolute path such as `Model("/content/drive/MyDrive/models/local.pt")` works too. See [Drive setup and checkpoint backups](/integrations/wandb/#google-drive-backups).
+- **Weights & Biases** · `Model("wandb:team/project/run123")` downloads the model from a run you can access. Use your user or team name for `team`, the project name for `project` and the ID after `/runs/` for `run123`. You can also paste the whole URL as `Model("https://wandb.ai/team/project/runs/run123")`. See [sign-in and run IDs](/integrations/wandb/#load-a-run). The [`wandb=`](/api/model/#init-wandb) keyword attaches run information to a model you already have.
+- **nnU-Net folder** · `Model("models/nnunet")` expects the trained model directory with `dataset.json`, `plans.json` and the fold folders together.

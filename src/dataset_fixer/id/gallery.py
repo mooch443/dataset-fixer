@@ -8,6 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .._display import Printable
+from ..sources import filesystem_path
 from .data import balanced_rows, SampleIndex, ImageRef, as_dataset, index_of, open_dataset
 from .model import input_index, embed, fingerprint
 from ..utils import qualified_tracklet_id
@@ -34,7 +36,7 @@ def _reference_mask(gallery, hashes, source_ref, pixel_sha256):
 
 
 @dataclass(frozen=True)
-class Gallery:
+class Gallery(Printable):
     """Reference embeddings independent of the encoder's training roster.
 
     Parameters:
@@ -149,7 +151,7 @@ class Gallery:
                 ``<stem>.references`` directory. Move it together with the NPZ.
                 Original provenance and gallery/calibration fingerprints stay intact.
         """
-        path = Path(path).expanduser().resolve()
+        path = filesystem_path(path).resolve()
         path.parent.mkdir(parents=True, exist_ok=True)
         metadata = dict(labels=self.labels, references=self.references, model=self.model_fingerprint,
                         enrollment=self.metadata)
@@ -171,7 +173,7 @@ class Gallery:
         Parameters:
             path: Saved gallery NPZ filename.
         """
-        path = Path(path).expanduser().resolve()
+        path = filesystem_path(path).resolve()
         with np.load(path, allow_pickle=False) as data:
             meta = json.loads(str(data["metadata"]))
             dataset = (path.parent / meta["reference_dataset"]).resolve() if meta.get("reference_dataset") else None

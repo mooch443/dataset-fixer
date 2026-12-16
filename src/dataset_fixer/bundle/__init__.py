@@ -14,14 +14,15 @@ from typing import Any, Mapping
 
 from tqdm.auto import tqdm
 
+from .._display import Printable
 from ..convert import Prepared
 from ..geometry import Geometry
-from ..sources import cache_root, sha256_progress
+from ..sources import cache_root, filesystem_path, sha256_progress, validate_drive_destination, verified_copy
 from ..utils import slugify, to_jsonable
 
 
 @dataclass(frozen=True)
-class Config:
+class Config(Printable):
     """Framework-neutral inputs recorded in a model bundle.
 
     Parameters:
@@ -48,7 +49,7 @@ class Config:
 
 
 @dataclass(frozen=True)
-class Outcome:
+class Outcome(Printable):
     """Selected checkpoint and optional training/evaluation results.
 
     Parameters:
@@ -69,7 +70,7 @@ class Outcome:
 
 
 @dataclass(frozen=True)
-class Bundle:
+class Bundle(Printable):
     """Local bundle identity, contents, and optional remote upload outcome.
 
     Parameters:
@@ -132,12 +133,12 @@ def _collect_files(
     if outcome is not None:
         declared.extend((name, path, "outcome") for name, path in outcome.files.items())
         if outcome.checkpoint is not None:
-            checkpoint = Path(outcome.checkpoint).expanduser().resolve()
+            checkpoint = filesystem_path(outcome.checkpoint).resolve()
             declared.append((f"weights/{checkpoint.name}", checkpoint, "checkpoint"))
     collected: list[tuple[Path, PurePosixPath, str]] = []
     names: set[str] = set()
     for archive_name, raw_path, role in declared:
-        source = Path(raw_path).expanduser().resolve()
+        source = filesystem_path(raw_path).resolve()
         archive = _archive_path(str(archive_name))
         if not source.exists():
             raise FileNotFoundError(source)
@@ -172,8 +173,9 @@ def create(
     Parameters:
         config: Framework-neutral model, dataset, and training configuration.
         outcome: Optional selected checkpoint and result metadata.
-        destination: Output ZIP path or directory. The automatic cache is used
-            when omitted.
+        destination: Output ZIP path or directory. For ``gdrive:models/run.zip``,
+            create the ZIP locally and verify its copy in mounted My Drive.
+            The automatic cache is used when omitted.
         progress: Show hashing and ZIP creation progress.
 
     Returns:
@@ -243,13 +245,9 @@ def create(
     if destination is None:
         output = cache_root() / "bundles" / filename
     else:
-        requested = Path(destination).expanduser().resolve()
+        requested = filesystem_path(destination).resolve()
         output = requested / filename if requested.suffix.lower() != ".zip" else requested
-    if Path("/content/drive") in output.parents:
-        raise ValueError(
-            "Model bundles are always created in local storage; choose /content or "
-            "omit destination, then download or move the returned ZIP yourself."
-        )
+    on_drive = validate_drive_destination(output)
     if output.is_file():
         try:
             with zipfile.ZipFile(output) as zipped:
@@ -284,7 +282,7 @@ def create(
         )
     output.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{output.name}.", suffix=".partial", dir=output.parent
+        prefix=f".{output.name}.", suffix=".partial", dir=None if on_drive else output.parent
     )
     os.close(descriptor)
     temporary = Path(temporary_name)
@@ -308,11 +306,13 @@ def create(
                     for chunk in iter(lambda: input_handle.read(8 * 1024 * 1024), b""):
                         output_handle.write(chunk)
                         bar.update(len(chunk))
-        temporary.replace(output)
-    except BaseException:
+        if on_drive:
+            digest = verified_copy(temporary, output)
+        else:
+            temporary.replace(output)
+            digest = sha256_progress(output, progress=progress, description="Hashing model bundle ZIP")
+    finally:
         temporary.unlink(missing_ok=True)
-        raise
-    digest = sha256_progress(output, progress=progress, description="Hashing model bundle ZIP")
     return Bundle(
         output,
         output.stat().st_size,

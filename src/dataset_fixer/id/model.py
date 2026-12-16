@@ -10,6 +10,7 @@ import time
 
 import numpy as np
 
+from ..sources import filesystem_path
 from .data import IDENTITY_IMAGE_SUFFIXES, ImageRef, SampleIndex, index_of, _file_record
 
 # Factories reconstruct architectures; checkpoints contain tensors, not pickled models.
@@ -234,9 +235,10 @@ def input_index(source, split=None):
                 trim_black_borders=ref.trim_black_borders,
                 identity_id=provenance.get("identity_id"), clip_id=provenance.get("clip_id")), Path.cwd()))
         return SampleIndex(records)
-    if len(paths) == 1 and Path(paths[0]).is_dir():
-        paths = sorted(p for p in Path(paths[0]).rglob("*") if p.is_file() and p.suffix.lower() in IDENTITY_IMAGE_SUFFIXES)
-    return SampleIndex([_file_record({"path": str(Path(p).resolve())}, Path.cwd()) for p in paths])
+    paths = [filesystem_path(p) for p in paths]
+    if len(paths) == 1 and paths[0].is_dir():
+        paths = sorted(p for p in paths[0].rglob("*") if p.is_file() and p.suffix.lower() in IDENTITY_IMAGE_SUFFIXES)
+    return SampleIndex([_file_record({"path": str(p.resolve())}, Path.cwd()) for p in paths])
 
 
 def embed(model, source, *, split=None, batch_size=None, device=None, prediction_cache=True, cache_only=False,

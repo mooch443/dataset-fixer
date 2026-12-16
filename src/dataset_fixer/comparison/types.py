@@ -8,6 +8,8 @@ from typing import Any
 
 import pandas as pd
 
+from .._display import display_path
+
 
 @dataclass(frozen=True)
 class ModelSpec:
@@ -122,5 +124,5 @@ class ComparisonResult:
     def __repr__(self) -> str:
         return (
             f"ComparisonResult(models={len(self.ranking)}, protocol={self.protocol!r}, "
-            f"cohort={self.cohort_fingerprint[:12]!r}, location={str(self.location)!r})"
+            f"cohort={self.cohort_fingerprint[:12]!r}, location={display_path(self.location)!r})"
         )

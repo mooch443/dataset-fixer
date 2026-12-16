@@ -1,35 +1,45 @@
 ---
 title: "Opening datasets"
-description: "Read a dataset directory, YAML file, COCO annotation file or archive."
+description: "Open the sample photographs, read the class names and inspect the annotated dataset report."
 ---
 
 import Example from '../../../components/Example.astro';
 
-Start with [`Dataset.open`](/api/dataset/#open). Point it at a dataset root, YOLO YAML, COCO JSON or a ZIP archive. When the geometry is ambiguous, supply [`task`](/api/task/) explicitly.
+[`Dataset.open`](/api/dataset/#open) reads the images and checks their labels. The [location](/api/dataset/#open-location) is the `animals` folder from the [sample download](#sample-data).
 
 <Example name="data/open" live />
 
 ## What was loaded?
 
-| Attribute | Meaning |
-| --- | --- |
-| `task` and `format` | Annotation geometry and physical layout |
-| `classes` | Class IDs mapped to names |
-| `splits` | Available splits, normalized to `train`, `val` and `test` |
-| `location` and `data_yaml` | Physical root and the optional YOLO configuration |
-| `image_dirs` and `mask_dirs` | Where to find each split's pixels |
-| `warnings` and `validation_audit` | Diagnostics and counts from [validation](/loading/validation/) |
+[`Dataset.open`](/api/dataset/#open) returns a [`Dataset`](/api/dataset/). The three print statements describe the same 12 photos as the [report](/api/dataset/#report).
 
-YOLO inputs use eight readers by default. Set `workers=1` for sequential loading, including in the browser. Both modes decode pixels and check EXIF orientation. Archive extraction and remote sources may populate the local cache.
+- [`dataset.task.value`](/api/dataset/#task) prints `detect`. Each animal is labeled with a bounding box. Look for the outlines around the birds.
+- [`dataset.classes`](/api/dataset/#classes) maps `2` to `'bird'`. The chart at the bottom counts four annotations for each class.
+- [`dataset.splits`](/api/dataset/#splits) prints `('train',)`. All 12 photos are in the training set.
 
-<details>
-<summary>Opening a relocated YOLO export</summary>
+The last line saves [`overview.png`](/api/dataset/#report-destination). The browser uses the report generated for the sample. Open it at full size to read the counts.
 
-Existing YAML paths take priority. If an old absolute path is missing, the loader looks for a matching local suffix such as `train/images`. It warns when it finds one match and raises on ambiguous matches. Check `image_dirs` before training, especially if the original folder still exists. The loader leaves the YAML unchanged.
-</details>
+Add `dataset.visualize()` to the example and press **Run** to see a [grid of annotated photos](/plotting/datasets/). Try [`zoom=True`](/api/dataset/#visualize-zoom) for a closer look.
 
 ## Sample data
 
-The [12-image download](/data/animals.zip) uses [SAWIT](https://github.com/dtnguyen0304/sawit), a [camera-trap dataset by Nguyen and colleagues](https://doi.org/10.1007/s11042-023-16673-3). Four images each of frogs, lizards and birds are resized to fit 640 pixels. The normalized bounding boxes are unchanged. The six pairs are tutorial groups, not recorded camera identities.
+The [12-image download](/data/animals.zip) uses [SAWIT](https://github.com/dtnguyen0304/sawit), a [camera-trap dataset by Nguyen and colleagues](https://doi.org/10.1007/s11042-023-16673-3). Four images each of frogs, lizards and birds are resized to fit 640 pixels. The normalized bounding boxes are unchanged. The six folder names group photos into pairs for the [split example](/exploration/split/).
 
-The download contains the [upstream MIT license](/data/SAWIT-LICENSE.txt) and a `SOURCE.json` with the revision and hashes. The homepage shows a crop of `IMG-Bird-10.jpeg`. For a separate full-resolution selection use [`download_sawit_examples`](/api/public_examples/download_sawit_examples/).
+The download contains the [upstream MIT license](/data/SAWIT-LICENSE.txt) and a `SOURCE.json` with the revision and hashes. The homepage shows a crop of `IMG-Bird-10.jpeg`.
+
+<details id="recreate-the-cover">
+<summary>Recreate the cover photo and label</summary>
+
+The script selects the same bird twice and saves two 960 × 600 crops. The first hides the box. In the second, [`show_boxes`](/api/markerstyle/#show_boxes) draws the lime rectangle around the bird.
+
+<Example name="data/cover" />
+
+<figure>
+  <div style="display:flex; gap:2%">
+    <a href="/figures/data/animal.jpg" style="width:49%"><img loading="lazy" src="/figures/data/animal.jpg" alt="Blue bird photographed from above" /></a>
+    <a href="/figures/data/animal-annotated.jpg" style="width:49%; margin-top:0"><img loading="lazy" src="/figures/data/animal-annotated.jpg" alt="The same bird with its bounding box and class name" /></a>
+  </div>
+  <figcaption>The box runs from the tip of the tail to the beak. The bird’s shadow extends beyond it.</figcaption>
+</figure>
+
+</details>

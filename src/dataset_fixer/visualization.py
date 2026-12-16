@@ -15,7 +15,9 @@ from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps
 from shapely.geometry import Polygon
 from shapely.validation import explain_validity
 
+from ._display import Printable
 from .models import Annotation, DatasetMetadata, Sample, Task
+from .sources import filesystem_path
 from .static_rendering import (
     LabelMode,
     card,
@@ -49,7 +51,7 @@ COMMON_VISUALIZE_PARAMETERS = frozenset(
 
 
 @dataclass(frozen=True)
-class MarkerStyle:
+class MarkerStyle(Printable):
     """Annotation styling shared by dataset and native augmentation views.
 
     Parameters:
@@ -390,7 +392,7 @@ def visualization_options(**overrides: Any) -> VisualizationOptions:
     values["line_width"] = values["line_width"] or values["outline_width"]
     destination = values["destination"]
     values["destination"] = (
-        Path(destination).expanduser().resolve() if destination is not None else None
+        filesystem_path(destination).resolve() if destination is not None else None
     )
     return VisualizationOptions(**values)
 

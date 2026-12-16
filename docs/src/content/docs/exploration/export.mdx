@@ -4,54 +4,55 @@ description: "Publish a validated derivative and trace new images to their origi
 ---
 
 import Example from '../../../components/Example.astro';
+import Figure from '../../../components/Figure.astro';
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 ## Preview the plan
 
-[`export(dry_run=True)`](/api/dataset/#export) prints the destination and pending operations without writing the derivative. This path is available in the browser.
+The plan [keeps pairs of photographs together](/api/dataset/#split-group_by), then [tiles each split](/api/dataset/#tile). [`export(dry_run=True)`](/api/dataset/#export-dry_run) prints the plan so you can check the order and destination before writing images.
 
 <Example name="data/dry_run" live />
 
 ## Write a dataset locally
 
-Choose a new directory outside the source tree. The exporter builds in a temporary directory, validates the result and publishes it atomically. Existing destinations are protected. The returned [`Dataset`](/api/dataset/) already contains the validated index, so you can use it without reopening the files.
+Choose a fresh [destination](/api/dataset/#export-destination) outside the source directory. [`export`](/api/dataset/#export) returns a [`Dataset`](/api/dataset/) that you can use immediately.
 
 <Tabs syncKey="task">
   <TabItem label="Detection">
-    Use the same YOLO export for boxes, poses and points. This example reopens the split through the returned dataset and locates an original image.
+    This example saves just the [grouped split](/exploration/split/), without tiling. Use the same code for boxes, poses and points.
 
     <Example name="data/export" />
+
+    [`saved.data_yaml`](/api/dataset/#data_yaml) points to `animals-split/data.yaml`. Both [splits](/api/dataset/#splits) are present. [`Ready to train True`](/api/dataset/#training_ready) means the dataset passed the [structure checks](/api/dataset/#assert_trainable). [`backend=False`](/api/dataset/#assert_trainable-backend) leaves the training software unchecked. [Compare the split with the original](/plotting/reports/#compare-a-transformation).
   </TabItem>
   <TabItem label="Instance segmentation">
-    Use [`export_formats`](/api/dataset/#export_formats) to produce matching vector and mask exports. Choose two separate destinations, neither inside the other. The exporter writes YOLO first, then generates masks from those polygons. Any approximation affects both outputs.
+    [`export_formats`](/api/dataset/#export_formats) writes two versions of the same scenes. The first print shows the [YOLO configuration](/api/dataset/#data_yaml), the second shows the [mask folders](/api/dataset/#mask_dirs).
 
     <Example name="data/formats" />
 
-    YOLO polygons cannot encode holes directly. `allow_lossy="bridge-holes"` opens a narrow channel and `True` permits filling holes or simplifying disconnected masks. Review the conversion before using it.
+    [`allow_lossy=True`](/api/dataset/#export_formats-allow_lossy) lets the exporter simplify shapes to fit YOLO polygons. Both versions use those polygons. To keep the exact foreground, use the Semantic segmentation example.
   </TabItem>
   <TabItem label="Semantic segmentation">
-    For an exact binary foreground union, export directly from the source masks. This preserves holes and disconnected regions but discards instance identities.
+    Export directly from the generated scene to keep holes in the foreground. The reopened [`Dataset`](/api/dataset/) reports its [format](/api/dataset/#format) and [mask folders](/api/dataset/#mask_dirs).
 
     <Example name="data/masks" />
+    <Figure name="data/masks" alt="Foreground masks over two generated scenes">Every animal contributes to the same foreground class. Look for gaps between the animals in each frame.</Figure>
   </TabItem>
   <TabItem label="Identification">
-    A manifest can reference original crops. Use `copy_images=True` to carry pixels with it. Lossless JPEG XL is the default, with PNG available for interoperability.
+    Create crops with [`synthetic.identity`](/api/synthetic/identity/). The example [copies the images](/api/dataset/#export-copy_images) into `individuals` as [PNGs](/api/dataset/#export-image_format) so the manifest can travel with them.
 
     <Example name="data/export_identity" />
+
+    The first record in `samples.jsonl` under [`portable.location`](/api/dataset/#location) links `images/00000000.png` to `individual-0000` in frame 0 of `clip-0000`. Its `split` tells you the crop belongs to the training set.
   </TabItem>
 </Tabs>
 
 ## Follow an image back to its source
 
-| YOLO report | Contents |
-| --- | --- |
-| `reports/dataset-info.json` | Settings, environment, seeds, operation history, validation and audits |
-| `reports/source.json` | Snapshot of the immediate source |
-| `reports/lineage.json.gz` | Parent and original hashes, crop coordinates and transformation chain |
-| `reports/plots.png` | Visual comparison of source and output |
+Suppose a bird looks familiar during validation. Find its original photo by name. The complete script [exports the split](/exploration/export/#write-a-dataset-locally) to `animals-split` and reopens it, so you can run this check in a fresh session.
 
-The generated `data.yaml` uses relative split paths such as `val/images`. Reports retain absolute paths for tracing. Check them before sharing a dataset publicly.
+<Example name="data/api_trace" />
 
-After moving a dataset, give [`trace`](/api/dataset/#trace) a list of folders in `search_paths` to find ancestors by ID. If only a mount point changed, map the old prefix to the new one with `path_rewrites`. Use [`for_sample`](/api/datasettrace/#for_sample) to inspect a particular image.
-
-[`update`](/api/dataset/#update) upgrades generated report metadata in place by default. Supply `dest` to make a separate upgraded copy. Image, mask and label bytes stay unchanged.
+- [`exported.trace()`](/api/dataset/#trace) returns a [`DatasetTrace`](/api/datasettrace/). The [summary](/api/datasettrace/#summary) follows 12 images from the saved dataset back to `animals`. The intermediate `step-001-split` was temporary, which explains the `missing` entry.
+- The first [sample](/api/datasettrace/#samples) shows a [`SampleTrace`](/api/sampletrace/) for `IMG-Bird-01.jpeg`. Its [transformation history](/api/sampletrace/#transformation_chain) lists the split and export. The [crop](/api/sampletrace/#crop) is `None` because the photo kept its full frame.
+- [`for_sample`](/api/datasettrace/#for_sample) looks up `IMG-Bird-10.jpeg` directly. Its [exported path](/api/sampletrace/#output_image) starts with `val/images`, while its [original path](/api/sampletrace/#original_image) shows that the bird came from the `bird-b` group in the original training folder.

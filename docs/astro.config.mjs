@@ -10,6 +10,7 @@ const section = (label, prefix, pages) => ({
 
 export default defineConfig({
   site: 'https://fixer.potoo.dev',
+  redirects: { '/training/tracking/': '/integrations/wandb/' },
   outDir: '../build/fixer.potoo.dev',
   integrations: [
     starlight({
@@ -27,9 +28,10 @@ export default defineConfig({
         { label: 'Get started', slug: 'start' },
         section('Loading / Validation', 'loading', ['open', 'validation', 'formats', 'synthetic']),
         section('Exploration', 'exploration', ['inspect', 'split', 'transform', 'export']),
-        section('Training', 'training', ['train', 'configure', 'checkpoints', 'tracking']),
+        section('Training', 'training', ['train', 'configure', 'checkpoints']),
         section('Inference', 'inference', ['models', 'predict', 'compare', 'calibrate']),
         section('Plotting', 'plotting', ['datasets', 'predictions', 'reports', 'style']),
+        section('W&B · CoreWeave', 'integrations', ['wandb']),
         { label: 'API reference', collapsed: true, items: [
           { label: 'All symbols', slug: 'api' }, ...reference.map(group => ({...group, collapsed: true})),
         ] },

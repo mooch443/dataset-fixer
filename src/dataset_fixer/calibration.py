@@ -16,19 +16,21 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import maximum_bipartite_matching
 from tqdm.auto import tqdm
 
+from ._display import Printable
 from .comparison.grouping import resolve_evaluation_groups
 from .comparison.plot_labels import with_model_identities
 from .dataset import Dataset
 from .errors import PredictionCacheMissError, PredictionScoreUnavailableError
 from .model import ImagePrediction, Model, ModelCollection, PredictionResult
 from .prediction_cache import PredictionCache
+from .sources import filesystem_path
 from .static_rendering import save_chart
 from .tabular import chart_data, frame
 from .utils import to_jsonable
 
 
 @dataclass(frozen=True)
-class ThresholdCalibrationResult:
+class ThresholdCalibrationResult(Printable):
     """Artifacts and per-model operating points from grouped calibration.
 
     Args:
@@ -122,7 +124,7 @@ def calibrate_prediction_thresholds(
         raise ValueError("folds must be at least 2")
     collection = Model.load_many(models)
     root = (
-        Path(destination).expanduser().resolve()
+        filesystem_path(destination).resolve()
         if destination is not None
         else dataset.location / "evaluations" / "threshold-calibration"
     )

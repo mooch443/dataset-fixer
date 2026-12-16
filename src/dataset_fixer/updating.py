@@ -27,6 +27,7 @@ from .artifacts import (
 )
 from .dataset_comparison import dataset_report_state, render_dataset_states
 from .errors import DatasetValidationError, ValidationIssue
+from .sources import filesystem_path
 from .utils import environment_snapshot, ensure_safe_destination, sha256_file
 
 if TYPE_CHECKING:
@@ -52,7 +53,7 @@ def update_dataset(
                 suggestion="export the source dataset once before updating it",
             )
         )
-    target = source_root if dest is None else Path(dest).expanduser().resolve()
+    target = source_root if dest is None else filesystem_path(dest).resolve()
     in_place = target == source_root
     if not in_place:
         target.parent.mkdir(parents=True, exist_ok=True)

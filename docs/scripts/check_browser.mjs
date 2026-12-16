@@ -24,24 +24,83 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const url = `http://127.0.0.1:${server.address().port}`;
 const expected = {
   open: /detect[\s\S]*0: 'frog', 1: 'lizard', 2: 'bird'[\s\S]*'train'/,
+  visualize: /^Done$/,
   validate: /Validation passed\s+Skipped 0\s+Fixed 0/,
   split: /'bird-a' train 2 images[\s\S]*'lizard-b' val 2 images/,
   tile: /tile pending export\s+Tile size 256\s+Overlap 0.25/,
   dry_run: /Dry run complete/,
+  api_add: /images: 4 /,
+  api_task: /Ready for box detection True/,
+  api_rename: /FROG.*LIZARD.*BIRD/,
+  api_move_class: /test\s+4/,
+  api_move_group: /val\s+2/,
+  balance: /images: 9 /,
 };
 
 let browser;
 try {
   browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
-  const page = await browser.newPage();
+  const context = await browser.newContext();
+  const page = await context.newPage();
   const errors = [];
   let downloads = 0;
+  let chartRequests = 0;
   page.on('pageerror', e => errors.push(e.message));
   page.on('response', r => { if (!r.ok()) errors.push(`${r.status()} ${r.url()}`); });
   page.on('request', r => {
     if (!r.url().startsWith(url) && r.url().startsWith('http')) errors.push(`External request: ${r.url()}`);
     if (r.url().includes('/python/')) downloads++;
+    if (r.url().includes('/render-chart.')) chartRequests++;
   });
+  // A deep link must have the complete script even in a new browser session.
+  await page.context().grantPermissions(['clipboard-write', 'clipboard-read'], {origin: url});
+  const {ref} = JSON.parse(await readFile(resolve(import.meta.dirname, '../.generated/release.json'), 'utf8'));
+  const gitUrl = `git+https://github.com/mooch443/dataset-fixer.git@${ref}`;
+  for (const path of ['/', '/start/', '/training/train/']) {
+    await page.goto(url + path);
+    const commands = await page.locator('main pre code').evaluateAll(nodes =>
+      nodes.map(node => node.textContent).filter(text => text.startsWith('pip install ')));
+    const expected = [`pip install ${gitUrl}`];
+    if (path === '/training/train/') {
+      expected.push(`pip install "dataset-fixer[rfdetr] @ ${gitUrl}"`, `pip install ${gitUrl}`,
+                    `pip install "dataset-fixer[id] @ ${gitUrl}"`);
+    }
+    assert.deepEqual(commands.sort(), expected.sort(), `Install commands on ${path}`);
+  }
+  for (const [path, name, pattern] of [
+    ['/inference/models/', 'models/local', /from dataset_fixer import Model\s+model = Model\("local.pt"\)/],
+    ['/inference/models/', 'models/reopen', /Model\("animals-model.zip"\)/],
+    ['/inference/predict/', 'models/reference', /task = "segment"[\s\S]*reference = dataset.export/],
+    ['/api/model/', 'models/predict_files', /model = Model\("animals-model.zip"\)[\s\S]*dataset = Dataset.open\("dataset"\)[\s\S]*predictions = model.predict/],
+    ['/plotting/reports/', 'data/report', /planned.export[\s\S]*original.compare/],
+  ]) {
+    await page.goto(url + path);
+    if (path === '/inference/models/' || path === '/api/model/') {
+      const content = await page.locator('main').innerText();
+      for (const source of ['local.pt', 'animals-model.zip', 'wandb:team/project/run123',
+                           'https://wandb.ai/team/project/runs/run123', 'gdrive:models/local.pt', '/content/drive/MyDrive/models/local.pt']) {
+        assert(content.includes(`Model("${source}")`), `Missing ${source} on ${path}`);
+      }
+    }
+    const card = page.locator(`[data-example="${name}"]`).first();
+    const href = await card.locator('a[download][href^="/examples/"]').getAttribute('href');
+    const script = await readFile(resolve(root, '.' + href), 'utf8');
+    assert.match(script, pattern);
+    const direct = card.locator('[data-copy-code]');
+    if (await direct.count()) {
+      await direct.click();
+      await direct.filter({hasText:'Copied ✓'}).waitFor();
+      const code = await page.evaluate(() => navigator.clipboard.readText());
+      assert.match(code, /from dataset_fixer import .*Model/);
+      assert.doesNotMatch(code, /TrainingSession/);
+    }
+    await card.locator('[data-copy-script]').click();
+    await card.locator('[data-copy-script]').filter({hasText:'Copied ✓'}).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), script);
+    await card.locator('summary').click();
+    assert.equal(await card.locator('details pre code').textContent(), script);
+  }
+  console.log('Verified model source syntax and independent guide and API copies against downloads.');
   // Check every distinct live program in the built pages, including the homepage.
   const cases = new Map();
   for await (const file of glob('**/index.html', {cwd: root})) {
@@ -58,19 +117,81 @@ try {
     await page.waitForSelector('.cm-content');
     assert.equal(downloads, before, 'Python was fetched before Run');
     for (const name of names) {
-      const block = page.locator(`[data-example="data/${name}"]`);
+      const block = page.locator(`[data-example="data/${name}"]`).first();
       const output = block.locator('pre');
       const sample = await output.textContent();
       if (name === 'open') assert(sample, 'The opening example needs sample output');
       const run = block.locator('[data-run]');
+      if (name === 'visualize') {
+        assert.equal(chartRequests, 0, 'Plot renderer was not lazy');
+        const preview = block.locator('.plots img');
+        assert.equal(await preview.getAttribute('src'), '/figures/data/annotations.png');
+        await preview.scrollIntoViewIfNeeded();
+        await preview.evaluate(img => img.decode());
+        assert.equal(await preview.evaluate(img => img.naturalWidth), 1828);
+      } else {
+        assert(sample, `Missing initial output for ${name}`);
+      }
       await run.click();
       await block.locator('pre:not([data-status=busy]):visible').waitFor({timeout:135000});
       const result = await output.innerText();
       assert.equal(await output.getAttribute('data-status'), 'done', result);
       assert.doesNotMatch(result, /TqdmMonitorWarning|Traceback/);
-      if (sample) assert.equal(await output.textContent(), sample);
+      // group_by is a Python lambda. Its fingerprint depends on the interpreter.
+      const comparable = text => ['dry_run', 'api_move_class', 'api_move_group'].includes(name)
+        ? text.replace(/^(Dataset 'animals__[\w-]+?__)[a-f0-9]{8}(?=__|')/, '$1…') : text;
+      if (sample) assert.equal(comparable(await output.textContent()), comparable(sample));
       assert.match(result, expected[name]);
       console.log(`Verified browser example ${name}`);
+      if (name === 'visualize') {
+        assert(chartRequests > 0, 'Expected the plot renderer to load on demand');
+        const plots = block.locator('.plots');
+        const dimensions = () => plots.locator('img').evaluateAll(async images => Promise.all(
+          images.map(async image => {
+            await image.decode();
+            const ctx = document.createElement('canvas').getContext('2d');
+            ctx.drawImage(image, 0, 0, 200, 150);
+            const pixels = ctx.getImageData(0, 0, 200, 150).data;
+            const colors = new Set(new Uint32Array(pixels.buffer));
+            if (colors.size < 500) throw new Error('Empty plot or missing photos');
+            return [image.naturalWidth, image.naturalHeight];
+          })
+        ));
+        assert.deepEqual(await dimensions(), [[1828, 3008]]);
+        assert.match(await plots.locator('a[download]').getAttribute('href'), /^blob:/);
+        const editor = block.locator('.cm-content');
+        await editor.fill('from dataset_fixer import Dataset' +
+          '\ndataset = Dataset.open("animals")\nprint(dataset.classes)' +
+          '\ndataset.visualize(samples=3, zoom=True)\ndataset.visualize(samples=1)');
+        await run.click();
+        await block.locator('pre[data-status=done]').waitFor();
+        assert.match(await output.innerText(), /bird/);
+        const sizes = await dimensions();
+        assert.deepEqual(sizes[0], [1828, 782]);
+        assert.equal(sizes.length, 2);
+        assert(sizes[1][0] < sizes[0][0] && sizes[1][1] === sizes[0][1]);
+        await block.locator('[data-reset]').click();
+        assert.equal(await plots.isVisible(), true);
+        assert.equal(await plots.locator('img').getAttribute('src'), '/figures/data/annotations.png');
+        assert.match(await editor.innerText(), /dataset\.visualize\(\)/);
+      }
+      if (name === 'open') {
+        const report = block.locator('.report');
+        assert.match(await report.getAttribute('href'), /^blob:/);
+        const dimensions = await report.locator('img').evaluate(async img => {
+          await img.decode();
+          return [img.naturalWidth, img.naturalHeight];
+        });
+        assert.equal(dimensions[0], 2400);
+        assert(Math.abs(dimensions[1] - 2126) <= 4);
+        await block.locator('.cm-content').fill('print("No report")');
+        await run.click();
+        await block.getByText('No report', {exact:true}).waitFor();
+        assert.equal(await report.isVisible(), false);
+        await block.locator('[data-reset]').click();
+        assert.equal(await report.isVisible(), true);
+        assert.equal(await output.textContent(), sample);
+      }
       if (name === 'split') {
         const editor = block.locator('.cm-content');
         await editor.fill("print('dataset' in globals())");
@@ -81,7 +202,7 @@ try {
         await block.getByRole('button', {name:'Stop'}).click();
         await block.locator('[data-reset]').click();
         assert.match(await editor.innerText(), /dataset.split/);
-        assert.equal(await output.isVisible(), false);
+        assert.equal(await output.textContent(), sample);
       }
     }
   }
@@ -94,9 +215,40 @@ try {
   await page.getByRole('tab', {name:'Semantic segmentation'}).click();
   await page.goto(url + '/plotting/datasets/');
   assert.equal(await page.getByRole('tab', {name:'Semantic segmentation'}).getAttribute('aria-selected'), 'true');
+  // A page missing the preferred option shows a fallback without overwriting it.
+  // Clicking that already-selected fallback must still update every open page.
+  const second = await page.context().newPage();
+  const selected = (target, name) => target.getByRole('tab', {name, exact:true, selected:true}).first().waitFor();
+  await second.goto(url + '/exploration/transform/');
+  await selected(second, 'Detection');
+  await page.reload();
+  await selected(page, 'Semantic segmentation');
+  await second.getByRole('tab', {name:'POLO', exact:true}).click();
+  await selected(page, 'POLO');
+  await second.goto(url + '/exploration/split/');
+  await second.getByRole('tab', {name:'Detection', exact:true}).click();
+  await selected(page, 'Detection');
+  await page.goto(url + '/training/train/');
+  await selected(page, 'RF-DETR');
+  await second.goto(url + '/training/configure/');
+  await second.getByRole('tab', {name:'Identification', exact:true}).click();
+  await selected(page, 'Identification');
+  assert.equal(await page.getByRole('tab', {name:'Identification', selected:true}).count(), 2);
+  await page.reload();
+  await selected(page, 'Identification');
+  await second.goto(url + '/loading/formats/');
+  await selected(second, 'Detection');
+  await second.close();
+  const size = locator => locator.evaluate(el => {
+    const {fontSize, fontWeight} = getComputedStyle(el);
+    return [fontSize, fontWeight];
+  });
+  const sidebar = page.locator('.sidebar-content ul.top-level');
+  assert.deepEqual(await size(sidebar.getByText('Get started', {exact:true})),
+                   await size(sidebar.getByText('Loading / Validation', {exact:true}).first()));
   for (const [width, height] of [[390,844],[1400,900]]) {
     await page.setViewportSize({width,height});
-    for (const path of ['','training/train/', 'api/dataset/', 'plotting/predictions/']) {
+    for (const path of ['','training/train/', 'api/dataset/', 'plotting/predictions/', 'plotting/datasets/', 'integrations/wandb/', 'inference/models/', 'api/model/']) {
       await page.goto(url + '/' + path);
       await page.evaluate(() => document.fonts.ready);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Overflow on ${path} at ${width}px`);

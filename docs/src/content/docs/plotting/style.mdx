@@ -1,24 +1,21 @@
 ---
 title: "Customizing plots"
-description: "Adjust annotation colors, point markers, zoom and image titles."
+description: "Compare original and zoomed photos, adjust bounding box colors and label crops with filenames."
 ---
 
 import Example from '../../../components/Example.astro';
 import Figure from '../../../components/Figure.astro';
 
-Use [`MarkerStyle`](/api/markerstyle/) with the [camera-trap sample](/loading/open/#sample-data). The seed is the same as the [uncropped preview](/plotting/datasets/) so you can compare the enlarged details.
+Can you tell whether the frog’s box is too small? In the [original preview](/plotting/datasets/#save-a-preview-locally) it covers a tiny part of the frame.
+
+<Figure name="data/preview" alt="Uncropped camera-trap frames with the frog in the upper left of the rightmost photo">Look for the magenta box in the third photo.</Figure>
+
+Keep [`seed=53`](/api/dataset/#visualize-seed) to select the same three photos and pass a [`MarkerStyle`](/api/markerstyle/) to [`visualize`](/api/dataset/#visualize).
 
 <Example name="data/customize" />
 
-<Figure name="data/detail" alt="Three zoomed camera-trap animals with high-contrast boxes">The annotation region sets the crop. Context keeps some of the surroundings visible.</Figure>
+<Figure name="data/detail" alt="Close views of the lizard, bird and frog with lime boxes">The third panel now shows the frog and its box at a larger scale. The title identifies the source photo as `IMG-Frog-06`.</Figure>
 
-## Keep labels legible
-
-- `label_fn` receives the image path. Return `None` to suppress the title. Choose `label_mode="wrap"` to allow two lines.
-- `line_width` and `outline_width` control the mark and its contrast against the background.
-- `keypoint_colors` accepts names or zero-based indices. [The synthetic example](/loading/synthetic/) uses different colors for heads and tails. Skeletons follow dataset metadata and omit invisible points.
-- `columns` and `panel_size` set the grid. Use `destination` for PNG, JPEG, PDF or SVG output and `show=False` to suppress notebook display.
-
-Keep the same `MarkerStyle` across dataset and prediction plots. Marker radius is measured in rendered pixels after resizing. With `zoom=True`, `context_fraction` adds space on each side and `minimum_context` sets the smallest crop width and height in source pixels.
-
-[`ModelPresentation`](/api/modelpresentation/) and [`ModelBadge`](/api/modelbadge/) expose the model labels used in comparison figures. Choose `model_identity="both"` for the name and hash when two checkpoints have similar names.
+- The printed [style](/api/markerstyle/) shows [`show_boxes=True`](/api/markerstyle/#show_boxes) and [`color='#d5ff43'`](/api/markerstyle/#color). Try `"white"` for a paler outline.
+- [`zoom=True`](/api/dataset/#visualize-zoom) centers each crop on the animal. [`context_fraction=0.25`](/api/dataset/#visualize-context_fraction) adds space around the box so you can check its edges.
+- [`label_fn`](/api/dataset/#visualize-label_fn) uses the filename without its extension for the panel title.

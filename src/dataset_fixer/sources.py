@@ -24,6 +24,58 @@ from .errors import DatasetValidationError, ValidationIssue
 
 
 _COPY_CHUNK = 8 * 1024 * 1024
+_COLAB_DRIVE = Path("/content/drive")
+
+
+def _drive_root() -> Path:
+    return Path(os.environ.get("DATASET_FIXER_GDRIVE_DIR") or _COLAB_DRIVE / "MyDrive").expanduser().resolve()
+
+
+def _drive_relative_path(value: str) -> Path | None:
+    if not value.startswith("gdrive:"):
+        return None
+    relative = value.removeprefix("gdrive:").lstrip("/")
+    if not relative or ".." in Path(relative).parts or "://" in relative:
+        raise ValueError("Use a Drive-relative path such as gdrive:models/best.pt")
+    return Path(relative)
+
+
+def source_basename(value: str | Path) -> str:
+    """Keep provenance labels portable even if the original drive is absent."""
+
+    return (_drive_relative_path(str(value)) or Path(value)).name
+
+
+def filesystem_path(value: str | Path) -> Path:
+    """Expand a local path or a path relative to mounted Google Drive.
+
+    Both readers and writers use this function. Do not silently create an
+    unmounted Drive directory when saving a checkpoint.
+    """
+
+    relative = _drive_relative_path(str(value))
+    if relative is None:
+        return Path(value).expanduser()
+    root = _drive_root()
+    if not root.is_dir():
+        raise FileNotFoundError(
+            f"Google Drive root {root} is unavailable. Mount Drive in Colab or set "
+            "DATASET_FIXER_GDRIVE_DIR to your synced Google Drive folder."
+        )
+    path = (root / relative).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError("A gdrive: path must stay inside the Google Drive root")
+    return path
+
+
+def validate_drive_destination(path: Path) -> bool:
+    """Reject unmounted Colab paths and identify destinations needing local ZIP staging."""
+
+    if _COLAB_DRIVE in path.parents:
+        if not (_COLAB_DRIVE / "MyDrive").is_dir():
+            raise RuntimeError("Mount Google Drive before saving to this directory")
+        return True
+    return bool(os.environ.get("DATASET_FIXER_GDRIVE_DIR")) and path.is_relative_to(_drive_root())
 
 
 def in_colab() -> bool:
@@ -39,7 +91,7 @@ def in_colab() -> bool:
 def cache_root() -> Path:
     """Return the package-managed cache root for the current environment."""
 
-    root = Path(os.environ["DATASET_FIXER_CACHE_DIR"]).expanduser() if os.environ.get("DATASET_FIXER_CACHE_DIR") else (
+    root = filesystem_path(os.environ["DATASET_FIXER_CACHE_DIR"]) if os.environ.get("DATASET_FIXER_CACHE_DIR") else (
         Path("/content/dataset-fixer-cache")
         if in_colab()
         else Path("~/.cache/dataset-fixer").expanduser()
@@ -66,11 +118,7 @@ def _same_source_identity(value: Any, expected: dict[str, Any]) -> bool:
 
 
 def _is_colab_drive_file(path: Path) -> bool:
-    return (
-        in_colab()
-        and path.is_file()
-        and (path == Path("/content/drive") or Path("/content/drive") in path.parents)
-    )
+    return _COLAB_DRIVE in path.parents and path.is_file() and in_colab()
 
 
 def _atomic_json(path: Path, value: Any) -> None:
@@ -98,7 +146,7 @@ def sha256_progress(
 ) -> str:
     """Hash one file while reporting byte progress."""
 
-    source = Path(path).expanduser().resolve()
+    source = filesystem_path(path).resolve()
     digest = hashlib.sha256()
     with source.open("rb") as handle, tqdm(
         total=source.stat().st_size,
@@ -114,10 +162,29 @@ def sha256_progress(
     return digest.hexdigest()
 
 
+def verified_copy(source: Path, destination: Path) -> str:
+    """Replace the previous backup only after verification and return the shared SHA-256."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, name = tempfile.mkstemp(prefix=".copy-", dir=destination.parent)
+    os.close(descriptor)
+    temporary = Path(name)
+    try:
+        shutil.copyfile(source, temporary)
+        with temporary.open("rb") as handle:
+            os.fsync(handle.fileno())
+        digest = sha256_progress(source, progress=False)
+        if digest != sha256_progress(temporary, progress=False):
+            raise OSError(f"Backup verification failed: {destination}")
+        temporary.replace(destination)
+        return digest
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def local_source(path: str | Path, *, progress: bool = True) -> Path:
     """Copy a Google Drive input to local Colab storage when necessary."""
 
-    source = Path(path).expanduser().resolve()
+    source = filesystem_path(path).resolve()
     if not source.exists():
         raise FileNotFoundError(source)
     if not _is_colab_drive_file(source):
@@ -267,7 +334,7 @@ def extract_archive(
 ) -> ExtractedArchive:
     """Safely and atomically extract a ZIP into the automatic cache."""
 
-    requested = Path(archive).expanduser().resolve()
+    requested = filesystem_path(archive).resolve()
     if not requested.is_file() or requested.suffix.lower() != ".zip":
         raise DatasetValidationError(
             ValidationIssue("Source is not a ZIP archive", value=str(requested))
@@ -397,7 +464,7 @@ def resolve_dataset_source(location: str | Path, *, progress: bool = True) -> Pa
 
     if str(location).startswith("roboflow:"):
         return _roboflow_source(str(location), progress=progress)
-    requested = Path(location).expanduser().resolve()
+    requested = filesystem_path(location).resolve()
     if requested.suffix.lower() != ".zip":
         return requested
     extracted = extract_archive(requested, category="datasets", progress=progress)
@@ -464,7 +531,7 @@ def fingerprint_files(
 ) -> str:
     """Hash ordered file paths and bytes with one concise progress bar."""
 
-    paths = sorted({Path(path).expanduser().resolve() for path in files})
+    paths = sorted({filesystem_path(path).resolve() for path in files})
     digest = hashlib.sha256()
     total = sum(path.stat().st_size for path in paths)
     common = Path(os.path.commonpath([str(path.parent) for path in paths])) if paths else Path(".")

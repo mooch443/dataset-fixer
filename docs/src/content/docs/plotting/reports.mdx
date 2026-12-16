@@ -6,25 +6,20 @@ description: "Save summary plots and compare the distribution of two datasets."
 import Example from '../../../components/Example.astro';
 import Figure from '../../../components/Figure.astro';
 
-[`Dataset.report`](/api/dataset/#report) writes a compact overview without changing the dataset. Run this with the [local sample](/loading/open/#sample-data).
+## Read a dataset report
 
-<Example name="data/report" />
+[`Dataset.report`](/api/dataset/#report) places annotated photos above the counts for each split and class. The last line saves the figure as [`overview.png`](/api/dataset/#report-destination).
 
-<Figure name="data/overview" alt="Overview of the twelve camera-trap samples and their classes">The sample begins with a single training split. Open the full image to read individual counts.</Figure>
+<Example name="data/open" live />
+
+All 12 images appear in [`train`](/api/dataset/#splits). Each of the [three classes](/api/dataset/#classes) contributes four labels. Use these counts to check whether a split preserves all the original photos.
 
 ## Compare a transformation
 
-Call [`Dataset.compare`](/api/dataset/#compare) on the original dataset with the exported candidate. Use the [returned pandas tables](/api/datasetcomparisonresult/) to investigate the change.
+The complete script [keeps each pair together during the split](/exploration/split/#keep-groups-together) and creates `animals-split` beside a copy of the `animals` folder. It [compares](/api/dataset/#compare) the two datasets and saves the plot to [`comparison.png`](/api/dataset/#compare-destination).
 
-| Table | What to check |
-| --- | --- |
-| `overview` | Total images and annotations before and after the operation |
-| `splits` | Counts of images, annotated images and objects in each split after tiling |
-| `classes` | Changes in class names and annotation counts for each class ID |
-| `images` | Filter `status` for `added`, `removed`, `modified` or `moved` to find individual examples |
+<Example name="data/report" />
 
-Export uses the same comparison to produce `reports/plots.png`. With `visualize=True`, notebooks display the saved figure. Inspect `reports/dataset-info.json` for numerical operation audits.
+<Figure name="data/comparison" alt="Comparison of the original 12 training images with the grouped six-image training and validation splits">Six images moved from training to validation. The total is still 12.</Figure>
 
-## Compare predictions
-
-[Model comparison](/inference/compare/) produces rankings and annotated examples. Use `save_prediction_plots=True` when you need per-image grids. Native comparisons can produce a grid per evaluated image. Semantic reports select a bounded set of cases. [`ModelCollection.visualize`](/api/modelcollection/#visualize) renders sampled semantic comparisons without requiring a full report.
+Read the `val` row in [`comparison.splits`](/api/datasetcomparisonresult/#splits) on the returned [`DatasetComparisonResult`](/api/datasetcomparisonresult/). The change from 0 to 6 matches the orange validation bar in the plot.

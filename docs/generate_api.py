@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 
 from scripts.prepare import SRC, source_revision
+import usage
 
 
 ROOT = Path(__file__).resolve().parent
@@ -39,7 +40,7 @@ GUIDES = {
                            "convert.prepare convert.Kind convert.Prepared id.register_backbone id.default_augmentations"),
     "training/checkpoints": ("Save checkpoints", "CheckpointConfig CheckpointProvider Checkpoints "
                              "bundle.create bundle.Config bundle.Outcome bundle.Bundle"),
-    "training/tracking": ("Track a run", "WandbConfig wandb.configure wandb.upload"),
+    "integrations/wandb": ("W&B tracking and Drive backups", "WandbConfig wandb.configure wandb.upload"),
     "inference/models": ("Load models", "Model ModelCollection"),
     "inference/predict": ("Predict on images and videos", "ModelInput PredictionResult ImagePrediction "
                           "VideoPredictionResult VideoPrediction PredictionCache PredictionCacheMissError id.Gallery"),
@@ -99,6 +100,14 @@ DESCRIPTIONS = {
 }
 
 DETAILS = {
+    "synthetic.generate": {
+        "individuals": "Number of animals in each scene. With `individuals=3`, look for three pairs of head and tail points. You can also supply a mapping from identity names to appearance vectors.",
+        "clips": "Number of recordings to generate. The example creates three.",
+        "frames_per_clip": "Number of consecutive images in each recording. Four frames in each of three clips gives 12 images.",
+        "difference": "How much the animals differ in appearance, from 0 to 1. Zero gives them identical starting appearances. Defaults to 0.25 when you give an animal count. Omit this when supplying appearance vectors.",
+        "neck_focus": "How much of the variation in appearance is concentrated behind the eyes, from 0 to 1. At 1, all other areas look alike. Omit this when supplying appearance vectors.",
+        "patterns": "Body markings to choose from. The default allows stripes, dots and stars. Omit this when supplying appearance vectors.",
+    },
     "public_examples.download_sawit_examples": {
         "root": "Dedicated example directory. Changing the selection replaces the two generated dataset folders.",
         "images_per_class": "How many images to select for each of the frog, lizard and bird groups. Use at least four.",
@@ -141,22 +150,8 @@ RESULTS = {
 NOTES = {
     "Dataset": "Start with [Dataset.open](#open). Most transformations return a new plan. "
                "Use [export](#export) to write the planned images and annotations.",
-    "Dataset.open": "You can also open a ZIP archive or a `roboflow:workspace/project/version` source. "
-                    "For identification data, select the reader with `format`.",
-    "Dataset.export": "For identity data, set `format='identity_manifest'` and provide an explicit destination.",
     "Model": "Use [predict](#predict) for inference or [compare](#compare) to evaluate a labeled split. "
              "[load_many](#load_many) returns a [ModelCollection](/api/modelcollection/).",
-    "DatasetValidationError": "Inspect `error.issues` for the individual messages, locations, values and suggested fixes.",
-    "PredictionCacheMissError": "Inspect `error.reason` to distinguish a missing prediction from a missing score map.",
-    "PredictionScoreUnavailableError": "The `error.reason` attribute identifies the missing score product.",
-    "TrainingSession": "Use `with TrainingSession(...) as session` to keep the run active through evaluation. "
-                       "Inspect `session.results`, `session.active` and `session.disconnected` to check its state.",
-    "ModelCollection": "Use `len(models)`, iterate in model order or select a model by index or exact name.",
-    "PredictionResult": "Use `len(result)`, iterate in input order or select a record by index or image ID.",
-    "VideoPredictionResult": "Use `len(result)`, iterate in input order or select a video by index.",
-    "public_examples.download_sawit_examples": "Use `paths['unsplit']` for splitting exercises or "
-        "`paths['fixed']` for an existing train/validation split. Both use the MIT-licensed "
-        "[SAWIT dataset](https://github.com/dtnguyen0304/sawit).",
 }
 
 
@@ -256,6 +251,8 @@ def describe(node, name):
               for title, params in sections.items()}
     if name in DETAILS:
         params.setdefault("Parameters", {}).update(DETAILS[name])
+    if name == "synthetic.generate":
+        intro[0] = "Generate labeled clips of moving animals. Each animal keeps its appearance across frames."
     if name == "Dataset.tile":
         # The CSV is transient. OutputBuilder collects it in the final dataset manifest.
         coverage = params["Coverage parameters"]
@@ -322,7 +319,7 @@ def signature(name, params, result):
     line = name + "(" + ", ".join(args) + tail
     if len(line) > 85 and args:
         line = name + "(\n    " + ",\n    ".join(args) + ",\n" + tail
-    return f"```python\n{line}\n```"
+    return f'```python wrap title="Signature"\n{line}\n```'
 
 
 def frontmatter(title, summary):
@@ -338,6 +335,26 @@ def table(headers, rows):
 
 def guide_link(path):
     return f"[{GUIDES[path][0]}](/{path}/)"
+
+
+# A returned record is best introduced where readers can see the code that made it.
+# Reuse the complete program from its guide, including inputs and printed fields.
+RESULT_EXAMPLES = {
+    "TrainingResult": ("Find the selected weights and open the model after training.", "models/load"),
+    "bundle.Bundle": ("Check the ZIP contents and checksum before copying it.", "models/bundle"),
+    "SampleTrace": ("Find a bird photo’s original path and the transformations that led to this split.", "data/api_trace"),
+    "ImagePrediction": ("Inspect the first validation frame, including any detected objects.", "models/predict_files"),
+    "ComparisonResult": ("Rank two prediction thresholds on the same six validation frames.", "models/compare"),
+    "DatasetComparisonResult": ("Check that moving six images into validation preserved the total.", "data/report"),
+    "ThresholdCalibrationResult": ("Look up the selected threshold for each model.", "models/calibrate"),
+}
+
+
+def reference_path(slug):
+    # Functions and classes with worked examples use the same component as the guides.
+    prefix = slug.removeprefix("api/").replace("/", ".")
+    interactive = any(key.lower() == prefix or key.lower().startswith(prefix + ".") for key in (*usage.USAGE, *RESULT_EXAMPLES))
+    return CONTENT / (slug + (".mdx" if interactive else ".md"))
 
 
 class Reference:
@@ -385,7 +402,23 @@ class Reference:
                 code = f"`{arg}`"
                 if attributes:
                     code = f'<span id="{name}">{code}</span><br/>`{hint}`'
-                values.append((code, self.prose(text, entry.key)))
+                else:
+                    prefix = key.removeprefix(entry.key + ".") + "-" if key != entry.key else ""
+                    if isinstance(entry.node, ast.ClassDef) and key == entry.key:
+                        prefix = "init-"
+                    anchor = prefix + name
+                    code = f'<span id="{anchor}">[{code}](#{anchor})</span>'
+                description = self.prose(text, entry.key)
+                if (key, name) in {("train", "weights"), ("Dataset.visualize", "weights")}:
+                    description += (' Use `weights="local.pt"`, `weights="animals-model.zip"`, `weights="gdrive:models/local.pt"` or '
+                                    '`weights="wandb:team/project/run123"`. See [model sources](/inference/models/#model-sources).')
+                if (key, name) in {("Model", "source"), ("Model.load_many", "models")}:
+                    description += " See [model source syntax](#model-sources)."
+                if (key, name) in {("TrainingSession", "wandb"), ("train", "wandb")}:
+                    description += " [Track a training run](/integrations/wandb/#track-a-training-run)."
+                if (key, name) == ("CheckpointConfig", "backup_dir"):
+                    description += ' Use `"gdrive:backups"` for [Google Drive](/integrations/wandb/#google-drive-backups).'
+                values.append((code, description))
             yield table((label, "Description"), values)
         if doc.notes:
             yield self.prose(doc.notes, entry.key)
@@ -409,13 +442,22 @@ class Reference:
         key = f"{entry.key}.{node.name}"
         doc = describe(node, key)
         yield f"### {node.name}"
-        yield self.prose(doc.intro, entry.key)
+        summary, _, more = doc.intro.partition("\n\n")
+        yield self.prose(summary, entry.key)
         result = annotation(node.returns)
         if any(ast.unparse(d) == "property" for d in node.decorator_list):
+            if more:
+                yield self.prose(more, entry.key)
             hint = result or RESULTS[key]
             output = f"[`{hint}`]({self.links[hint]})" if hint in self.links else f"`{hint}`"
             yield f"Property · {output} · {self.source_link(entry, node)}"
             return
+        if key == "Model.load_many":
+            yield ('Use `Model.load_many({"baseline": "local.pt", "candidate": "wandb:team/project/run123"})` '
+                   'with your own [paths and run IDs](#model-sources).')
+        yield from usage.example(key)
+        if more:
+            yield self.prose(more, entry.key)
         params = list(arguments(node))
         yield signature(f"{entry.node.name}.{node.name}", params, result)
         yield from self.details(entry, key, doc, params, result)
@@ -464,7 +506,13 @@ class Reference:
         node, key = entry.node, entry.key
         doc = describe(node, key)
         yield frontmatter(key, doc.intro)
-        yield self.prose(doc.intro, key)
+        if reference_path(entry.slug).suffix == ".mdx":
+            relative = "../" * (entry.slug.count("/") + 2)
+            yield f"import Example from '{relative}components/Example.astro';"
+        if key == "Model":
+            yield "import { Content as ModelSources } from '../../../components/ModelSources.md';"
+        summary, _, more = doc.intro.partition("\n\n")
+        yield self.prose(summary, key)
         scope, _, name = key.rpartition(".")
         module_name = f"{PACKAGE}.{scope}" if scope else PACKAGE
         yield f"```python\nfrom {module_name} import {name}\n```"
@@ -473,9 +521,23 @@ class Reference:
         yield f"{guide_link(guide)} · {self.source_link(entry, node)}"
         if key in NOTES:
             yield NOTES[key]
+        if key in usage.USAGE:
+            yield from usage.example(key)
+        elif key in RESULT_EXAMPLES:
+            purpose, source = RESULT_EXAMPLES[key]
+            yield f"**Example** · {purpose}"
+            yield f'<Example name="{source}" />'
+            yield from usage.plot(source)
+        if key == "Model":
+            yield "## Model sources"
+            yield "<ModelSources />"
+        if more:
+            yield self.prose(more, key)
         if isinstance(node, ast.ClassDef):
             yield from self.class_details(entry, doc)
         elif isinstance(node, ast.FunctionDef):
+            if key not in usage.USAGE:
+                raise ValueError(f"Missing usage example for {key}")
             params, result = list(arguments(node)), annotation(node.returns)
             yield signature(name, params, result)
             yield from self.details(entry, key, doc, params, result)
@@ -490,6 +552,8 @@ class Reference:
         pages, groups = {}, {}
         for guide, (_, keys) in GUIDES.items():
             group = guide.split("/")[0].capitalize()
+            if group == "Integrations":
+                group = "W&B · CoreWeave"
             if group == "Loading":
                 group = "Loading / Validation"
             for key in keys.split():
@@ -516,7 +580,7 @@ class Reference:
             ]))
             sidebar.append({"label": title, "items": [{"label": e.key, "slug": e.slug} for e in group]})
         pages["api/index"] = "\n\n".join(index) + "\n"
-        files = {CONTENT / (slug + ".md"): body for slug, body in pages.items()}
+        files = {reference_path(slug): body for slug, body in pages.items()}
         files[SIDEBAR] = json.dumps(sidebar, indent=2) + "\n"
         return files
 
@@ -528,7 +592,9 @@ def main():
     _, revision = source_revision()
     entries = inventory()
     files = Reference(entries, revision).render()
-    stale = set((CONTENT / "api").rglob("*.md")) - files.keys()
+    files[ROOT / ".generated/examples.json"] = usage.manifest()
+    files.update(usage.downloads())
+    stale = (set((CONTENT / "api").rglob("*.md*")) | set(usage.DOWNLOADS.glob("*.py"))) - files.keys()
     changed = {path for path, text in files.items() if not path.exists() or path.read_text(encoding="utf-8") != text}
     if args.check and (stale or changed):
         raise SystemExit(f"Run generate_api.py to refresh {len(stale | changed)} out-of-date reference files")
@@ -537,7 +603,7 @@ def main():
         path.write_text(files[path], encoding="utf-8")
     for path in stale:
         path.unlink()
-    print(f"API reference covers {len(entries)} entries and {sum(len(e.aliases) for e in entries.values())} aliases.")
+    print(f"API reference covers {len(entries)} entries, {sum(len(e.aliases) for e in entries.values())} aliases and {len(usage.USAGE)} worked examples.")
 
 
 if __name__ == "__main__":

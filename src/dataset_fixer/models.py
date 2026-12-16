@@ -7,6 +7,8 @@ from typing import Any, Literal
 
 import pandas as pd
 
+from ._display import display_path
+
 
 class Task(str, Enum):
     """Supported annotation geometries.
@@ -143,5 +145,5 @@ class SemanticComparisonResult:
     def __repr__(self) -> str:
         return (
             f"SemanticComparisonResult(models={len(self.ranking)}, split={self.split!r}, "
-            f"cohort={self.cohort_fingerprint[:12]!r}, location={str(self.location)!r})"
+            f"cohort={self.cohort_fingerprint[:12]!r}, location={display_path(self.location)!r})"
         )

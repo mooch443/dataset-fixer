@@ -1,34 +1,28 @@
 ---
 title: "Checkpoints and recovery"
-description: "Choose between starting a new run, resuming training and publishing checkpoints."
+description: "Find the best weights and the checkpoint for continuing a run."
 ---
 
-A [training session](/api/trainingsession/) snapshots completed checkpoint files. You can train and evaluate inside the same `with` block to keep both phases in one run.
+import Example from '../../../components/Example.astro';
 
 ## Choose a starting point
 
-| Goal | Supply to `train` | Required state |
-| --- | --- | --- |
-| Start a new experiment | `weights=` | Compatible model weights |
-| Continue an interrupted run | `resume=` | Model and optimizer state |
-| Run inference | `result.model` | Best available weights |
+The complete script trains a small detector and prints three paths from its [`TrainingResult`](/api/trainingresult/). See [the full result](/inference/models/#use-a-training-result) to locate these paths in your own run.
 
-Use either `weights` or `resume` to start from a checkpoint. Pass a local checkpoint, bundle ZIP or [W&B run reference](/inference/models/). With `weights`, you start a fresh optimizer and can change resolution if the architecture allows it. With `resume`, keep the original resolution and set `epochs` to the desired total, including completed epochs.
+<Example name="models/checkpoints" />
 
-## Keep a recoverable copy
+- [`result.best_weights`](/api/trainingresult/#best_weights) points to the checkpoint selected for predictions. You can also use those weights to start a new run.
+- [`result.resumable_checkpoint`](/api/trainingresult/#resumable_checkpoint) points to the file you need to continue training. It includes the optimizer state from the last saved epoch.
+- [`result.bundle.path`](/api/bundle/bundle/#path) points to the ZIP that packages the model. [Inspect the archive and reopen it](/inference/models/#open-a-saved-bundle), or set up [Google Drive backups](/integrations/wandb/#google-drive-backups).
 
-[`CheckpointConfig`](/api/checkpointconfig/) controls the publication interval, backup directory and retention policy. Local bundles and filesystem backups retain resumable state. A default W&B upload normally contains optimizer-free best weights. Set `wandb_contents="full"` to keep full recovery state there too. `wandb_upload="best"` separately controls *when* to upload.
+## Package a single checkpoint
 
-When no best checkpoint exists yet, the available recovery state can still be published. Check `result.best_weights`, `result.resumable_checkpoint`, `result.bundle` and `result.wandb_bundle` to see which artifacts were created.
+To share just the selected weights, [create a bundle](/api/bundle/create/) from a [loaded model](/inference/models/). The complete script trains a detector and uses [`result.model`](/api/trainingresult/#model). You can also start with `Model("local.pt")` and use the matching dataset, task and [input geometry](/api/model/#geometry).
 
-<details>
-<summary>Back up every epoch and upload only improvements</summary>
+<Example name="models/bundle" />
 
-Set `backup_dir` to persistent storage and keep `every_n_epochs=1`. With `wandb_upload="best"`, a newly selected best triggers an upload immediately. The filesystem backup continues on schedule. Finalization still publishes the evaluation or failure report even if the best weights stay the same.
-</details>
+Check [`archive.files`](/api/bundle/bundle/#files) for the manifest and `weights/best.pt`. Compare [`archive.sha256`](/api/bundle/bundle/#sha256) before and after a transfer to verify the copy. This smaller ZIP omits the optimizer state.
 
 ## Recover after a failure
 
-If publication fails, keep the local files and call [`session.finish()`](/api/trainingsession/#finish) again. The session retries publication without retraining. Abrupt runtime loss can only recover already persisted epochs. In Colab, `disconnect="after_safe"` waits for confirmation from every configured persistent destination, then allows 30 seconds by default before disconnecting.
-
-For a native writer with custom filenames, implement [`CheckpointProvider`](/api/checkpointprovider/) to supply completed [`Checkpoints`](/api/checkpoints/).
+If training stops before the last epoch, pass the latest full checkpoint to [`train`](/api/train/) as [`resume`](/api/train/#resume). In the [YOLO example](/training/train/#fit-the-model), replace [`weights="initial.pt"`](/api/train/#weights) with that argument. Choose a fresh [`output_dir`](/api/trainingconfig/#output_dir) because training rejects the existing run folder. Keep [`epochs`](/api/trainingconfig/#epochs) at the total you want to reach, including completed epochs.

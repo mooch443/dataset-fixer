@@ -27,6 +27,7 @@ from .planning import (
     resolve_renamed_classes,
     select_empty_images,
 )
+from .sources import filesystem_path
 from .split_group_audit import (
     audit_split_groups,
     print_split_group_audit,
@@ -897,7 +898,7 @@ def _builder(
     fingerprint = settings_fingerprint(settings)
     detail = _operation_detail(operation, settings)
     derived_name = slugify(name or f"{dataset.name}__{detail}__{fingerprint}")
-    dest = Path(destination).expanduser() if destination is not None else dataset.location.parent / derived_name
+    dest = filesystem_path(destination) if destination is not None else dataset.location.parent / derived_name
     dest = dest.resolve()
     dest.parent.mkdir(parents=True, exist_ok=True)
     ensure_safe_destination(dataset.location, dest)

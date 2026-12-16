@@ -15,7 +15,10 @@
     "@codemirror/view": "^6.44.3",
     "@lezer/highlight": "^1.2.5",
     "astro": "7.5.2",
-    "starlight-theme-terminal": "1.3.0"
+    "starlight-theme-terminal": "1.3.0",
+    "vega": "^6.4.2",
+    "vega-interpreter": "^2.3.2",
+    "vega-lite": "^6.5.0"
   },
   "devDependencies": {
     "playwright": "1.66.0"

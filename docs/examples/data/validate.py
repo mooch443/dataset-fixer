@@ -1,6 +1,6 @@
 from dataset_fixer import Dataset
 
-dataset = Dataset.open("animals", deep=True, workers=1, progress=False)
+dataset = Dataset.open("animals", deep=True)
 audit = dataset.validation_audit
 print("Validation", audit["status"])
 print("Skipped", audit["skipped_count"])

@@ -1,6 +1,7 @@
 from dataset_fixer import Dataset
 
-dataset = Dataset.open("animals", workers=1, progress=False)
+dataset = Dataset.open("animals")
 labeled = dataset.filter(gt_annotated=True, split="train")
 sample = labeled.sample(3, split="train", seed=53)
-print(sample)
+print(sample.classes)
+sample.visualize(samples=3, columns=3, destination="selection.png")

@@ -9,3 +9,5 @@ with df.TrainingSession(checkpointing=checkpointing) as session:
         dataset, weights="initial.pt", session=session,
         config=replace(config, backend_options=options),
     )
+
+print(result.bundle.path)

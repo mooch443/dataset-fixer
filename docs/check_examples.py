@@ -1,14 +1,21 @@
 """Require agreement between the published snippets, source capabilities and real runs."""
+import argparse
 import ast
+from html import unescape
+import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
 from check_models import TASKS
-from generate_api import SRC
+from generate_api import CONTENT, GUIDES, SRC
+from scripts.check_links import Page
+from previews import assemble
+from usage import PLOTS, RECIPES, USAGE, backend
 
 DOCS = Path(__file__).resolve().parent
 EXAMPLES = DOCS / "examples"
@@ -31,17 +38,76 @@ def check_matrix():
 
 def check_pages():
     files = {path.relative_to(EXAMPLES).with_suffix("").as_posix() for path in EXAMPLES.rglob("*.py")}
-    used = set()
-    for path in (DOCS / "src/content/docs").rglob("*.mdx"):
+    used = {part for _, source, setup in USAGE.values() for part in (*setup, source)}
+    for path in CONTENT.rglob("*.mdx"):
+        if path.is_relative_to(CONTENT / "api"):
+            continue
         text = path.read_text()
         if re.search(r"```(?:py|python)\b", text):
             raise ValueError(f"Use <Example> with an executable source in {path}")
-        used.update(re.findall(r'<Example\s+name="([^"]+)"', text))
+        examples = re.findall(r'<Example\s+name="([^"]+)"', text)
+        if not examples and path.relative_to(CONTENT).with_suffix("").as_posix() in GUIDES:
+            raise ValueError(f"Include an executable example in {path}")
+        for name in examples:
+            used.add(name)
+            used.update(RECIPES[name][1])
     if files != used:
         raise ValueError(f"Published example inventory mismatch: {sorted(files ^ used)}")
     quickstart = (EXAMPLES / "data/open.py").read_text()
     if f"```python\n{quickstart}```" not in (DOCS.parent / "README.md").read_text():
         raise ValueError("Keep the README quickstart in sync with examples/data/open.py")
+
+
+def publish_figures(site, generated, outputs):
+    """Match the actual rendered pages against a clean directory for this build."""
+    required = set()
+    seen = set()
+    for path in site.rglob("*.html"):
+        page = Page()
+        html = path.read_text(encoding="utf-8")
+        page.feed(html)
+        page.close()
+        for card in html.split('data-example="')[1:]:
+            name = card.partition('"')[0]
+            seen.add(name)
+            if name in outputs:
+                preview = re.search(r'<pre [^>]*(?:data-status="sample"|class="sample-text")[^>]*>(.*?)</pre>', card, re.S)
+                if not preview or unescape(preview[1]) != outputs[name]:
+                    raise ValueError(f"{path}: missing or stale output for {name}")
+            elif name not in PLOTS:
+                raise ValueError(f"{path}: no verified preview for {name}")
+            if name in PLOTS and f"/figures/{PLOTS[name][0]}.png" not in page.images:
+                raise ValueError(f"{path}: missing plot preview for {name}")
+        for image in page.images:
+            if image.startswith("/_astro/mark.") and image.endswith(".svg"):
+                continue  # The site logo is the only non-example image.
+            if not image.startswith("/figures/"):
+                raise ValueError(f"{path}: generate the image {image} from an example under /figures/")
+            required.add(image.removeprefix("/figures/"))
+    if missing := outputs.keys() - seen:
+        raise ValueError(f"Examples missing from built pages: {sorted(missing)}")
+    fresh = {path.relative_to(generated).as_posix() for path in generated.rglob("*") if path.is_file()}
+    if not required or fresh != required:
+        raise ValueError(f"Figures not rebuilt: {sorted(required - fresh)}. Unused figures: {sorted(fresh - required)}")
+    shutil.copytree(generated, site / "figures", dirs_exist_ok=True)
+    print(f"Published {len(fresh)} freshly generated figures.")
+
+
+def check_runs(runs):
+    """Every downloadable model example must have run with its setup, in order."""
+    executed = {step for steps in runs.values() for step in steps}
+    required = {path.stem for path in (EXAMPLES / "models").glob("*.py")}
+    if executed != required:
+        raise ValueError(f"Model execution inventory mismatch: {sorted(required ^ executed)}")
+    for source, (task, setup) in RECIPES.items():
+        if not source.startswith("models/"):
+            continue
+        family = backend(source)
+        steps = iter(runs[family, task])
+        for item in (*setup, source):
+            if item.removeprefix("models/") not in steps:
+                raise ValueError(f"{source} needs {item} in the {family}/{task} run after its prerequisites")
+    print(f"Verified {len(required)} examples across {len(runs)} training runs.")
 
 
 def main():
@@ -52,23 +118,40 @@ def main():
     # Finish the independent combinations even if one of them fails, so a
     # release run reports all broken examples in a single pass.
     failures = []
-    if subprocess.run([sys.executable, DOCS / "check_data.py"]).returncode:
-        failures.append("data")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--publish", type=Path, help="Build the site using the verified printouts and figures.")
+    parser.add_argument("--refresh-previews", action="store_true", help="Update the development printouts and figures.")
+    args = parser.parse_args()
     with TemporaryDirectory() as working:
-        log = Path(working) / "executed"
+        figures = Path(working) / "figures"
+        outputs = Path(working) / "outputs"
+        env = {**os.environ, "FIXER_DOCS_OUTPUTS": str(outputs)}
+        if subprocess.run([sys.executable, DOCS / "check_data.py", "--figures"],
+                          env={**env, "FIXER_DATA_FIGURES": str(figures / "data")}).returncode:
+            failures.append("data")
+        runs = {}
         for family, tasks in TASKS.items():
             for task in tasks:
-                command = [sys.executable, DOCS / "check_models.py", "--family", family, "--task", task]
-                result = subprocess.run(command, env={**os.environ, "FIXER_DOCS_COVERAGE": str(log)})
+                log = Path(working) / f"{family}-{task}.coverage"
+                command = [sys.executable, DOCS / "check_models.py", "--family", family, "--task", task,
+                           "--figures", figures / "models"]
+                result = subprocess.run(command, env={**env, "FIXER_DOCS_COVERAGE": str(log)})
                 if result.returncode:
                     failures.append(f"{family}/{task}")
+                else:
+                    runs[family, task] = log.read_text().splitlines()
         if failures:
             raise SystemExit(f"Documentation checks failed for {', '.join(failures)}")
-        executed = set(log.read_text().splitlines())
-        required = {path.stem for path in (EXAMPLES / "models").glob("*.py")}
-        if executed != required:
-            raise ValueError(f"Model execution inventory mismatch: {sorted(required ^ executed)}")
-        print(f"Verified {len(required)} examples across {sum(map(len, TASKS.values()))} training runs.")
+        check_runs(runs)
+        preview = Path(working) / "outputs.json"
+        preview.write_text(assemble(outputs))
+        if args.publish:
+            subprocess.run(["pnpm", "exec", "astro", "build"], cwd=DOCS, check=True,
+                           env={**os.environ, "FIXER_DOCS_PREVIEWS": str(preview)})
+            publish_figures(args.publish, figures, json.loads(preview.read_text()))
+        if args.refresh_previews:
+            shutil.copyfile(preview, DOCS / "outputs.json")
+            shutil.copytree(figures, DOCS / "public/figures", dirs_exist_ok=True)
 
 
 if __name__ == "__main__":

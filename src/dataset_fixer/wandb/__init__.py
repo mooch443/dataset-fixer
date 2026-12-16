@@ -14,6 +14,7 @@ from typing import Any, Mapping
 from ..bundle import Bundle, Config, Outcome
 from ..convert import Prepared
 from ..geometry import Geometry
+from ..sources import filesystem_path, source_basename
 
 
 _HELDOUT_BREAKDOWN_FIELDS = (
@@ -66,7 +67,7 @@ def _dataset_source(value: Prepared | Mapping[str, Any]) -> str | None:
         nested = dataset.get("source_dataset")
         if isinstance(nested, Mapping):
             source = nested.get("basename") or nested.get("name") or nested.get("path")
-    return Path(str(source)).name if source else None
+    return source_basename(str(source)) if source else None
 
 
 def _model_family(framework: Any, task: Any, preparation: Any) -> str | None:
@@ -316,7 +317,7 @@ def _set_summary(run: Any, values: Mapping[str, Any]) -> None:
 def _comparison_result_file(value: Any) -> tuple[Path, Path]:
     """Return the completed comparison manifest and its portable report root."""
 
-    location = Path(str(value)).expanduser()
+    location = filesystem_path(str(value))
     if location.is_file():
         return location, location.parent
     return location / "reports" / "result.json", location

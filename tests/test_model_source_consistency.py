@@ -10,6 +10,7 @@ import torch
 
 import dataset_fixer as df
 from dataset_fixer.training.selection import select
+from dataset_fixer.comparison.specs import parse_models
 from conftest import make_yolo_dataset
 
 
@@ -50,7 +51,7 @@ def source_files(request, tmp_path):
     return family, task, local, bundle
 
 
-@pytest.mark.parametrize("source_kind", ["local", "bundle", "wandb"])
+@pytest.mark.parametrize("source_kind", ["local", "bundle", "gdrive", "gdrive_bundle", "wandb", "wandb_url"])
 def test_direct_and_collection_loading_resolve_identically(source_files, source_kind, monkeypatch):
     family, task, local, bundle = source_files
     downloads = []
@@ -58,7 +59,15 @@ def test_direct_and_collection_loading_resolve_identically(source_files, source_
         downloads.append(reference)
         return bundle, None
     monkeypatch.setattr("dataset_fixer.model_sources._download_wandb", download)
-    reference = {"local": local, "bundle": bundle, "wandb": "wandb:team/project/runs/run123"}[source_kind]
+    monkeypatch.setenv("DATASET_FIXER_GDRIVE_DIR", str(bundle.parent))
+    reference = {
+        "local": local,
+        "bundle": bundle,
+        "gdrive": f"gdrive:{local.relative_to(bundle.parent)}",
+        "gdrive_bundle": "gdrive:model.zip",
+        "wandb": "wandb:team/project/runs/run123",
+        "wandb_url": "https://wandb.ai/team/project/runs/run123",
+    }[source_kind]
     direct = df.Model(reference, device="mps")
     collection = df.Model.load_many({"source": reference, "device": "mps"})[0]
     assert direct.path == collection.path
@@ -73,13 +82,44 @@ def test_direct_and_collection_loading_resolve_identically(source_files, source_
     assert renamed.name == "renamed" and renamed.path == direct.path
     assert renamed.kind == direct.kind and renamed.geometry == direct.geometry
     assert renamed._resolved_source.manifest == direct._resolved_source.manifest
-    if source_kind == "wandb":
+    if source_kind in {"wandb", "wandb_url"}:
         assert downloads == ["wandb:team/project/run123"] * 2
         assert direct.source_key == collection.source_key == "wandb:team/project/run123"
         assert direct.wandb == "https://wandb.ai/team/project/runs/run123"
+    if source_kind.startswith("gdrive"):
+        assert direct.source_key == collection.source_key == reference
+    spec, = parse_models({"candidate": {"source": reference, "resolution": 192}})
+    assert spec.name == "candidate" and spec.path == direct.path
+    assert spec.resolved_model.kind == family and spec.resolution == 192
     configured = df.Model(reference, name="explicit", resolution=192, device="cpu")
     assert configured.name == "explicit" and configured.resolution == 192
     assert configured.geometry.input_size == (192, 192)
+
+
+@pytest.mark.parametrize("source_files", ["nnunet"], indirect=True)
+def test_drive_fold_checkpoint_keeps_the_model_folder(source_files, monkeypatch):
+    _, _, local, _ = source_files
+    monkeypatch.delenv("DATASET_FIXER_GDRIVE_DIR", raising=False)
+    mount = local.parent / "drive"
+    monkeypatch.setattr("dataset_fixer.sources._COLAB_DRIVE", mount)
+    monkeypatch.setattr("dataset_fixer.sources.in_colab", lambda: True)
+    root = mount / "MyDrive"
+    root.mkdir(parents=True)
+    local.rename(root / "model")
+    reference = "gdrive:model/fold_0/checkpoint_final.pth"
+    model = df.Model(reference)
+    assert model.source_key == reference
+    assert model.path == root / "model" and model.kind == "nnunet"
+    assert model.checkpoint == "checkpoint_final.pth"
+
+
+@pytest.mark.parametrize("source_files", ["ultralytics"], indirect=True)
+def test_duplicate_aliased_models_are_rejected_consistently(source_files, monkeypatch):
+    _, _, local, _ = source_files
+    monkeypatch.setenv("DATASET_FIXER_GDRIVE_DIR", str(local.parent))
+    for load in (df.Model.load_many, parse_models):
+        with pytest.raises(df.DatasetValidationError, match="names must be unique"):
+            load([local, "gdrive:best.pt"])
 
 
 @pytest.mark.parametrize("source_files", ["rfdetr"], indirect=True)

@@ -6,7 +6,7 @@ import release from '../../.generated/release.json';
   <div>
     <div class="meta">Python ≥ 3.11 <span>/</span>
       {release.ref !== release.revision && `${release.ref} · `}
-      <a href={`https://github.com/mooch443/dataset-fixer/tree/${release.revision}`}>{release.revision.slice(0, 7)}</a>
+      <a href={`https://github.com/mooch443/dataset-fixer/tree/${release.revision}`}>{release.revision.startsWith('v') ? release.revision : release.revision.slice(0, 7)}</a>
       <span>/</span> MIT</div>
     <h1 id="_top" data-page-title>dataset-fixer</h1>
     <p>Validate, transform and compare computer vision datasets. Trace every crop back to its source.</p>
@@ -23,6 +23,7 @@ import release from '../../.generated/release.json';
     </div>
     <figcaption>
       <a href="/loading/open/#sample-data">SAWIT · IMG-Bird-10</a>
+      <a href="/loading/open/#recreate-the-cover">View code</a>
       <button aria-pressed="true" aria-controls="box"><span></span> Labels</button>
     </figcaption>
   </figure>

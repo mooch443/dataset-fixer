@@ -4,25 +4,12 @@ description: "Inspect a validated dataset and select a reproducible view without
 ---
 
 import Example from '../../../components/Example.astro';
+import Figure from '../../../components/Figure.astro';
 
-Print a [`Dataset`](/api/dataset/) to inspect class counts, background images, dimensions and splits. For a closer look, [filter](/api/dataset/#filter) first and [sample](/api/dataset/#sample) from the result. Run this with the extracted [animal photos](/loading/open/#sample-data).
+Use [`Dataset.filter`](/api/dataset/#filter) with [`gt_annotated=True`](/api/dataset/#filter-gt_annotated) to keep labeled training images. Then [sample three photos](/api/dataset/#sample-n) from the [camera-trap dataset](/loading/open/#sample-data).
 
 <Example name="data/inspect_samples" />
 
-Changing the seed changes which images you inspect. A sampled view references the original images. It can go straight into [prediction](/inference/predict/) without creating a new dataset directory.
+<Figure name="data/selection" alt="Three sampled camera-trap photographs with their annotated boxes">Read the labels using [`sample.classes`](/api/dataset/#classes). From left to right they are `2` for bird, `0` for frog and `1` for lizard.</Figure>
 
-## Find missing annotations
-
-`gt_annotated=False` selects empty ground truth. With matching predictions, compare the presence of annotations and predicted objects to find potential omissions. A prediction alone cannot establish that the label is wrong. Review the [rendered samples](/plotting/datasets/) first.
-
-Use [`add`](/api/dataset/#add) to combine compatible views. Check class identity and split membership before merging sources.
-
-## Views and plans
-
-| Operation | What you get |
-| --- | --- |
-| `open`, `sample`, `filter` | A validated index or view onto existing data |
-| Vector `split`, `tile`, `augment` | A new dataset with a pending transformation plan |
-| `export` | A validated derivative at a new destination |
-
-Check `history` for the ordered operations and `settings["pending_operations"]` on a plan. Pixel-changing steps can only report estimates until export. A pending plan has `training_ready=False`. [Export it](/exploration/export/) before fitting a model or comparing results.
+Change the [sampling seed](/api/dataset/#sample-seed) to inspect another selection. Both [`filter`](/api/dataset/#filter) and [`sample`](/api/dataset/#sample) return a [`Dataset`](/api/dataset/) that points to the original files, so trying a new selection leaves all 12 photos in place.

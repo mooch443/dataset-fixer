@@ -14,6 +14,7 @@ from tqdm.auto import tqdm
 from .errors import DatasetValidationError, ValidationIssue
 from .artifacts import DATASET_INFO_NAME, dataset_info_path
 from .models import Annotation, DatasetMetadata, Sample, Task
+from .sources import filesystem_path
 from .utils import IMAGE_SUFFIXES, image_files, normalize_split
 
 
@@ -120,7 +121,7 @@ def _load_yolo(
 ) -> tuple[Path, str, Task, DatasetMetadata, list[Sample], dict[str, Any]]:
     raw = yaml.safe_load(yaml_path.read_text(encoding="utf-8")) or {}
     yaml_dir = yaml_path.parent.resolve()
-    configured_root = Path(str(raw.get("path") or yaml_dir).replace("\\", "/")).expanduser()
+    configured_root = filesystem_path(str(raw.get("path") or yaml_dir).replace("\\", "/"))
     root = configured_root if configured_root.is_absolute() else (yaml_dir / configured_root)
     root = root.resolve()
     if not root.is_dir():
@@ -201,7 +202,7 @@ def _path_fallback_warning(message: str, warnings: list[str]) -> None:
 
 def _resolve_yolo_path(value: str, *, root: Path, yaml_dir: Path, warnings: list[str]) -> Path:
     """Respect existing paths, then recover portable split suffixes in relocated exports."""
-    declared = Path(value.replace("\\", "/")).expanduser()
+    declared = filesystem_path(value.replace("\\", "/"))
     path = (declared if declared.is_absolute() else root / declared).resolve()
     if path.exists():
         return path
@@ -907,7 +908,7 @@ def _split_from_filename(name: str) -> str:
 
 
 def _resolve_coco_image(root: Path, json_path: Path, file_name: str, split: str) -> Path | None:
-    rel = Path(file_name)
+    rel = filesystem_path(file_name)
     candidates = [
         root / rel,
         root / "images" / rel,

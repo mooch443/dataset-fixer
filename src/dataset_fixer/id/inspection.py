@@ -3,6 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..sources import filesystem_path
 from .data import stats, balanced_rows
 
 
@@ -27,7 +28,7 @@ def dataset_report(data, *, destination=None, show=True, width=2400):
                     bars(clips, "clip_id", "tracklets", "Distinct tracklets per clip")),
         title=f"{data.name}: {int(totals.samples):,} crops · {int(totals.individuals)} individuals · {int(totals.unlabeled):,} unlabeled",
     )
-    output = Path(destination) if destination is not None else None
+    output = filesystem_path(destination) if destination is not None else None
     finish_chart(chart, destination=output, show=show, overwrite=True)
     return output
 

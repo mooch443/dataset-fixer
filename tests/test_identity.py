@@ -156,6 +156,7 @@ def tiny_model():
 def test_train_reload_transfer_resume(identity_data, tmp_path, monkeypatch):
     import torch
     monkeypatch.setenv('DATASET_FIXER_CACHE', str(tmp_path/'cache'))
+    monkeypatch.setenv('DATASET_FIXER_GDRIVE_DIR', str(tmp_path))
     id.register_backbone('test-tiny', tiny_model, feature_dim=4,
                          preprocessing=dict(resolution=16, mean=[0]*3, std=[1]*3))
     options = dict(embedding_dim=8, loss='cross_entropy', pretrained=False, validation_samples=6,
@@ -171,6 +172,7 @@ def test_train_reload_transfer_resume(identity_data, tmp_path, monkeypatch):
     from dataset_fixer import Model
     local, bundle = Model(result.best_weights), Model(result.bundle.path)
     assert local.kind == bundle.kind == 'id'
+    assert Model(f"gdrive:{result.bundle.path.relative_to(tmp_path)}").path == bundle.path
     gallery = local.enroll(result._identity_protocol.references)
     a = local.predict(result._identity_protocol.queries['test'], gallery=gallery, prediction_cache=False)
     b = bundle.predict(result._identity_protocol.queries['test'], gallery=gallery, prediction_cache=False)
@@ -199,8 +201,9 @@ def test_train_reload_transfer_resume(identity_data, tmp_path, monkeypatch):
         id.train(identity_data, resume=legacy_order, config=TrainingConfig(
             epochs=2, batch_size=4, workers=0, augmentation_samples=0, output_dir=tmp_path/'legacy-order-resume',
             backend_options=options))
-    resumed = id.train(identity_data, resume=result.resumable_checkpoint, augmentations=[],
-        config=TrainingConfig(epochs=2, batch_size=4, workers=0, augmentation_samples=0, output_dir=tmp_path/'resumed', backend_options=options))
+    resumed = id.train(identity_data, resume=f"gdrive:{result.resumable_checkpoint.relative_to(tmp_path)}", augmentations=[],
+        config=TrainingConfig(epochs=2, batch_size=4, workers=0, augmentation_samples=0, output_dir='gdrive:resumed', backend_options=options))
+    assert resumed.output_dir == tmp_path/'resumed'
     assert torch.load(resumed.resumable_checkpoint, weights_only=False)['epoch'] == 1
     uninterrupted = id.train(identity_data, backbone='test-tiny', augmentations=[],
         config=TrainingConfig(epochs=2, batch_size=4, workers=0, augmentation_samples=0,

@@ -1,6 +1,8 @@
 """Exercise the published model examples in an isolated CPU workspace."""
 
 import argparse
+from functools import partial
+from io import StringIO
 from contextlib import chdir
 import os
 from pathlib import Path
@@ -8,6 +10,9 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+
+from previews import record
+from usage import RECIPES, backend, source as example_source
 
 
 EXAMPLES = Path(__file__).resolve().parent / "examples" / "models"
@@ -28,11 +33,32 @@ def check(family, task, figures):
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
     scope = {}
+    bindings = {}
 
     def run(name):
         source = EXAMPLES / f"{name}.py"
         print(f"Running {source.name} for {family}/{task}", flush=True)
-        exec(compile(source.read_text(), str(source), "exec"), scope)
+        key = f"models/{name}"
+        default_task, setup = RECIPES[key]
+        # Check each published script in its own namespace. Share expensive trained
+        # objects, but never let an unrelated example supply an undeclared name.
+        published = (family, task) == (backend(key), default_task)
+        if published:
+            namespace = {}
+            for step in setup:
+                namespace.update(bindings[step])
+        else:
+            namespace = scope.copy()
+        before = namespace.copy()
+        # Capture the snippet's own prints, excluding training progress and dependencies.
+        output = StringIO()
+        namespace["print"] = partial(print, file=output)
+        exec(compile(example_source(key, task), str(source), "exec"), namespace)
+        del namespace["print"]
+        if published:
+            record(key, output.getvalue())
+        bindings[key] = {k: v for k, v in namespace.items() if k not in before or v is not before[k]}
+        scope.update(bindings[key])
         if log := os.environ.get("FIXER_DOCS_COVERAGE"):
             with open(log, "a", encoding="utf-8") as stream:
                 print(name, file=stream)
@@ -51,10 +77,24 @@ def check(family, task, figures):
         assert result.best_weights.is_file()
         assert result.resumable_checkpoint.is_file()
         assert result.bundle.path.is_file() and result.finished
+        run("checkpoints")
+        run("save_local")
+        if family == "yolo" and task == "detect":
+            run("local")
+            assert scope["model"].kind == "ultralytics"
+        run("load")
+        assert scope["model"].name
         run("predict_id" if family == "id" else "predict")
+        run("reference")
     predictions = scope["predictions"]
     assert predictions.task == task and len(predictions) > 0
     assert predictions.model_kind == ("ultralytics" if family == "yolo" else family)
+    if family == "id":
+        from id_usage import check as check_id
+        check_id(run, scope, figures)
+    else:
+        from media_usage import check_model
+        check_model(run, scope, task)
     run("plot")
     if task in ("segment", "semantic_segment"):
         assert all(record.reference_mask_path for record in scope["preview"])
@@ -81,6 +121,18 @@ def check(family, task, figures):
         assert scope["calibration"].recommendations[scope["model"].name] in (0.25, 0.5, 0.75)
     run("wandb_offline")
     assert scope["run"].config["task"] == task
+    from model_usage import check
+    check(run, scope, task, figures)
+    if family == "yolo" and task == "detect":
+        run("predict_files")
+        assert scope["predictions"].task == task and len(scope["predictions"]) == len(predictions)
+        run("tracking_config")
+        run("upload")
+        assert not scope["published"].uploaded and scope["published"].path.is_file()
+        run("drive_setup")
+        run("drive_backup")
+        assert scope["trial"].copied_digest == scope["trial"].bundle.sha256
+        assert scope["restored"].kind == "ultralytics"
     if figures:
         figures.mkdir(exist_ok=True, parents=True)
         shutil.copyfile("predictions.png", figures / f"{family}-{task}.png")
@@ -134,7 +186,6 @@ def main():
         return
     with TemporaryDirectory(prefix="fixer-model-") as working, chdir(working):
         os.environ.update(
-            FIXER_TASK=args.task,
             PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
             DATASET_FIXER_CACHE_DIR=str(Path.cwd() / "cache"),
             XDG_CACHE_HOME=str(Path.cwd() / ".cache"),

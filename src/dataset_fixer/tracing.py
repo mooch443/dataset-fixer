@@ -5,7 +5,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, Mapping
 
+from ._display import Printable, display_path
 from .artifacts import dataset_info_path, lineage_path, read_lineage
+from .sources import filesystem_path
 from .utils import sha256_file
 
 if TYPE_CHECKING:
@@ -13,7 +15,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class DatasetTraceNode:
+class DatasetTraceNode(Printable):
     """One physical dataset in a current-to-source lineage chain.
 
     Parameters:
@@ -36,7 +38,7 @@ class DatasetTraceNode:
 
 
 @dataclass(frozen=True)
-class SampleTrace:
+class SampleTrace(Printable):
     """Exact source mapping for one physically present output sample.
 
     Parameters:
@@ -119,7 +121,7 @@ class DatasetTrace:
             count = "?" if node.samples is None else str(node.samples)
             lines.append(
                 f"  {index}. {node.name} [{identity}] {marker}; "
-                f"samples={count}; path={node.path}"
+                f"samples={count}; path={display_path(node.path)}"
             )
         unresolved = sum(
             1
@@ -143,11 +145,11 @@ def trace_dataset(
     """Trace a materialized dataset through every discoverable physical parent."""
 
     rewrites = tuple(
-        (Path(old).expanduser(), Path(new).expanduser())
+        (filesystem_path(old), filesystem_path(new))
         for old, new in (path_rewrites or {}).items()
     )
     roots = _unique_paths(
-        [dataset.location.parent, *(Path(path).expanduser() for path in search_paths)]
+        [dataset.location.parent, *(filesystem_path(path) for path in search_paths)]
     )
     nodes: list[DatasetTraceNode] = []
     seen_ids: set[str] = set()

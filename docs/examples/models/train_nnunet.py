@@ -5,3 +5,5 @@ with df.TrainingSession(checkpointing=checkpointing) as session:
         config=replace(config, resolution=64, batch_size=1, backend_options=options),
         session=session,
     )
+
+print(result.bundle.path)

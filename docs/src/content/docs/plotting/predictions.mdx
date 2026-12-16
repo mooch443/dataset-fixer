@@ -7,41 +7,47 @@ import Example from '../../../components/Example.astro';
 import Figure from '../../../components/Figure.astro';
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-After [making predictions](/inference/predict/), use [`PredictionResult.visualize`](/api/predictionresult/#visualize) to render saved outputs without another inference pass.
+The complete script generates four clips with three animals in each frame. It trains a detector on two clips, predicts on the other two and uses [`PredictionResult.visualize`](/api/predictionresult/#visualize) to plot a frame without repeating inference.
 
 <Example name="models/plot" />
 
-Use `samples=None` to show every prediction in the result. For a large validation set, [sample the input](/exploration/inspect/) before inference to limit the number of images processed. With `zoom=True`, the crop includes both predictions and annotations, so even a distant false positive stays visible. Empty pairs retain the full frame.
+The example saves [one frame](/api/predictionresult/#visualize-samples) to [`predictions.png`](/api/predictionresult/#visualize-destination). For instance segmentation the script also creates `mask_predictions` to compare the predicted foreground with the reference mask.
 
 ## Inspect a validation frame
 
-These examples come from the short [training runs](/training/train/). They show how to read the output, including missing predictions and incorrect matches. They are unsuitable for ranking architectures.
+These plots come from [one-epoch training runs](/training/train/). For the frame plots, use the unmarked image on the left to check the annotation in the middle, then compare it with the prediction on the right. For detection, an empty overlay means no boxes passed the cutoff.
 
 <Tabs syncKey="task">
   <TabItem label="Detection">
-    <Figure name="models/yolo-detect" alt="YOLO validation example">YOLO · detection</Figure>
-    <Figure name="models/rfdetr-detect" alt="RF-DETR validation example">RF-DETR · detection</Figure>
+    <Figure name="models/yolo-detect" alt="YOLO validation example">YOLO. Count the three boxes in the middle. Does the model return one for every animal?</Figure>
+    <Figure name="models/rfdetr-detect" alt="RF-DETR validation example">RF-DETR. Check the center animal first, then the two near the edges. A box covering two animals would still miss an individual.</Figure>
   </TabItem>
   <TabItem label="Instance segmentation">
-    <Figure name="models/yolo-segment" alt="YOLO segmentation result">YOLO · instances</Figure>
-    <Figure name="models/rfdetr-segment" alt="RF-DETR segmentation result">RF-DETR · instances</Figure>
+    <Figure name="models/yolo-segment" alt="YOLO segmentation result">YOLO. Trace the edges of the three animals and check the gaps between them.</Figure>
+    <Figure name="models/rfdetr-segment" alt="RF-DETR segmentation result">RF-DETR. Look for an outline around each animal. Check the feet for missing pixels.</Figure>
   </TabItem>
   <TabItem label="Semantic segmentation">
-    <Figure name="models/yolo-semantic_segment" alt="Predicted foreground after a short YOLO run">YOLO · foreground</Figure>
-    <Figure name="models/nnunet-semantic_segment" alt="Foreground predicted on a short CPU training run">nnU-Net · foreground</Figure>
+    <Figure name="models/yolo-semantic_segment" alt="Predicted foreground after a short YOLO run">YOLO. All three animals share one foreground class. Check whether grass is included by mistake.</Figure>
+    <Figure name="models/nnunet-semantic_segment" alt="Foreground predicted on a short CPU training run">nnU-Net. Compare the combined foreground with the middle panel. A missing patch can mean a missed animal.</Figure>
   </TabItem>
   <TabItem label="Pose">
-    <Figure name="models/yolo-pose" alt="YOLO pose result">YOLO · pose</Figure>
-    <Figure name="models/rfdetr-pose" alt="RF-DETR pose result">RF-DETR · pose</Figure>
+    <Figure name="models/yolo-pose" alt="YOLO pose result">YOLO. Each annotated animal has one head point and one tail point. Check their positions against the eyes.</Figure>
+    <Figure name="models/rfdetr-pose" alt="RF-DETR pose result">RF-DETR. Watch for a head and tail switching places even if the box fits.</Figure>
   </TabItem>
   <TabItem label="POLO">
-    <Figure name="models/yolo-polo" alt="Point localization result">POLO · points</Figure>
+    <Figure name="models/yolo-polo" alt="Point localization result">POLO. The dots mark the centers, and the circles give the radius for each animal. Compare the center and radius separately.</Figure>
   </TabItem>
   <TabItem label="Identification">
-    <Figure name="models/id-id" alt="Identity query after a single epoch">Identification · check the predicted identity against the reference.</Figure>
+    <Figure name="models/id-id" alt="Identity query after a single epoch">Read the known identity under GT and the suggested identity under Pred. A red prediction marks a mismatch. [Inspect the gallery below](#inspect-an-identity) to look for similar markings.</Figure>
   </TabItem>
 </Tabs>
 
 ## Inspect an identity
 
-Use [`Gallery.visualize`](/api/id/gallery/#visualize) to check which images represent each individual. [`id.visualize_attention`](/api/id/visualize_attention/) shows where an encoder responds and [`id.explain_markings`](/api/id/explain_markings/) helps investigate markings. Check repeated queries from other clips before interpreting a pattern as stable.
+Which reference photos did the model see? The complete script creates crops for three animals, reserves [two examples per identity](/api/id/protocol/#gallery_samples) and [enrolls](/api/model/#enroll) them in a [gallery](/api/id/gallery/). [`gallery.visualize`](/api/id/gallery/#visualize) lays out all six references.
+
+<Example name="models/id_references" />
+
+<Figure name="models/id-references" alt="Six labeled reference crops, two for each of three animals">Each column pairs two views of one animal. The right column shows the star markings of `individual-0000` against two different backgrounds.</Figure>
+
+Compare the stars on the back of `individual-0000` with the plainer back of `individual-0001` in the middle column. When you [inspect a prediction](#inspect-a-validation-frame), check both markings before accepting a match based on body color alone.

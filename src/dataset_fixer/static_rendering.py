@@ -12,6 +12,7 @@ import altair as alt
 import numpy as np
 from PIL import Image, ImageColor, ImageOps
 
+from .sources import filesystem_path
 from .tabular import chart_data
 
 LabelMode = Literal["middle", "wrap"]
@@ -173,7 +174,7 @@ def save_chart(
 ) -> Path:
     """Save one Altair chart in the requested static format."""
 
-    output = Path(destination).expanduser().resolve()
+    output = filesystem_path(destination).resolve()
     suffix = output.suffix.lower()
     if suffix not in SUPPORTED_STATIC_SUFFIXES:
         raise ValueError("visualization destination must be PNG, JPEG, PDF, or SVG")
@@ -216,7 +217,7 @@ def display_chart(chart: alt.TopLevelMixin, destination: Path | None = None) -> 
 def display_image(path: str | Path) -> None:
     """Display an existing raster directly, with a terminal fallback."""
 
-    resolved = Path(path).expanduser().resolve()
+    resolved = filesystem_path(path).resolve()
     try:
         from IPython import get_ipython
         from IPython.display import Image as DisplayImage

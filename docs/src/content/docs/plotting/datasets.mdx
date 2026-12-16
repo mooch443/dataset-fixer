@@ -7,47 +7,53 @@ import Example from '../../../components/Example.astro';
 import Figure from '../../../components/Figure.astro';
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-Use [`Dataset.visualize`](/api/dataset/#visualize) to inspect a small reproducible sample. Extract the [camera-trap photos](/data/animals.zip) locally. This example writes a PNG without opening an interactive window.
+The grid below shows all 12 labeled camera-trap photos. Edit [`dataset.visualize()`](/api/dataset/#visualize) and press **Run** to redraw it. **Reset** restores the original code and image.
+
+<Example name="data/visualize" live />
+
+Try `dataset.visualize(samples=3, zoom=True)` to [select three photos](/api/dataset/#visualize-samples) and [zoom in on each animal](/api/dataset/#visualize-zoom). Use **Download PNG** under the result to keep a copy.
+
+## Save a preview locally
+
+Print the [class names](/api/dataset/#classes) and arrange [three images](/api/dataset/#visualize-samples) in [one row](/api/dataset/#visualize-columns). The script saves [`preview.png`](/api/dataset/#visualize-destination).
 
 <Example name="data/plot" />
 
 ## Read the overlay
 
-The same call adapts to the loaded labels. Here are representative outputs from the photo dataset and [synthetic examples](/loading/synthetic/). Select a figure to open the full resolution.
+The detection tab shows the photos from the code above. The other tabs use generated scenes. Select a figure to open it at full size.
 
 <Tabs syncKey="task">
   <TabItem label="Detection">
-    <Figure name="data/preview" alt="Lizard, bird and frog in annotated camera-trap frames">Look for background that was labeled as an animal and animals missing a box.</Figure>
+    <Figure name="data/preview" alt="Lizard, bird and frog in annotated camera-trap frames">Class 0 is the tiny frog on the right. [Zoom in to check its box](/plotting/style/).</Figure>
   </TabItem>
   <TabItem label="Instance segmentation">
-    <Figure name="data/segment" alt="Instance polygons around generated animals">Inspect contours near touching bodies and the image boundary.</Figure>
+    <Figure name="data/segment" alt="Instance polygons around generated animals">Follow the lime contour around the legs of each animal. [Recreate the outlines](#recreate-the-instance-and-polo-views).</Figure>
   </TabItem>
   <TabItem label="Semantic segmentation">
-    <Figure name="data/masks" alt="Generated animals with foreground masks">Overlapping objects belong to the same foreground region.</Figure>
+    The [semantic segmentation example](/loading/formats/#read-labels) generates the foreground masks shown here.
+
+    <Figure name="data/masks" alt="Generated animals with foreground masks">The percentage above each frame tells you how much of the image is foreground.</Figure>
   </TabItem>
   <TabItem label="Pose">
-    <Figure name="data/pose" alt="Yellow head and cyan tail keypoints">Check keypoint ordering across orientations.</Figure>
+    The [pose example](/loading/synthetic/) shows the same two markers on animals facing different directions.
+
+    <Figure name="data/pose" alt="Yellow head and cyan tail keypoints">Each yellow head point should be near the eyes.</Figure>
   </TabItem>
   <TabItem label="POLO">
-    <Figure name="data/polo" alt="Localizations on synthetic animals">Check that the center and class radius agree with the object scale.</Figure>
+    <Figure name="data/polo" alt="Localizations on synthetic animals">The diamonds mark centers. [Recreate the circles and outlines](#recreate-the-instance-and-polo-views) to compare them.</Figure>
   </TabItem>
   <TabItem label="Identification">
-    <Figure name="data/crops" alt="Cropped individuals from a held-out clip">Check orientation, padding and the identity label.</Figure>
+    The [identification example](/loading/formats/#read-labels) creates these crops from one clip.
+
+    <Figure name="data/crops" alt="Cropped individuals from a held-out clip">The crops have different identity labels but share the same clip name.</Figure>
   </TabItem>
 </Tabs>
 
-<details>
-<summary>Recreate the instance and POLO views</summary>
+## Recreate the instance and POLO views
+
+Use the same [seed](/api/synthetic/generate/#seed) so the animals stay in the same places when you change the [task](/api/synthetic/generate/#task).
 
 <Example name="data/views" />
-</details>
 
-## Choose the scale
-
-Use `samples=None` to include an entire split. For large inputs, sample first. Keep the seed fixed and change `zoom` to compare each object with its surroundings. [Customize the annotation style](/plotting/style/) to expose smaller details.
-
-## Preview training targets
-
-Pass `weights`, `config`, `augmentations` or a backend selector to see paired images and [augmented training targets](/training/configure/#preview-the-actual-augmentation). Weights identify the backend and input geometry. The preview runs without inference or weight updates.
-
-The `split` argument selects the source pool. Even with `split="val"`, the preview applies training transforms. Mosaic draws only from that pool, and `label_fn` receives the anchor image's path. A preview `seed` overrides `config.seed` for this call alone.
+The printout shows the same [format](/api/dataset/#format), `coco`, and [class](/api/dataset/#classes), `individual`, for both tasks. Compare the animal at the top center of the blue frame in the two [overlays](#read-the-overlay). The outline follows its legs. The circle describes its location and size.

@@ -6,6 +6,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Mapping, Protocol
 
+from .._display import Printable
+
 
 class ModelTypes(str, Enum):
     YOLO = "ultralytics"
@@ -15,7 +17,7 @@ class ModelTypes(str, Enum):
 
 
 @dataclass(frozen=True)
-class TrainingConfig:
+class TrainingConfig(Printable):
     """None-valued training options use native defaults; backend_options is the escape hatch.
 
     backend_options accepts native training arguments plus ``native_callbacks``
@@ -55,11 +57,13 @@ class TrainingConfig:
 
 
 @dataclass(frozen=True)
-class CheckpointConfig:
+class CheckpointConfig(Printable):
     """Keep best/latest locally; publish each completed epoch by default.
 
     Parameters:
-        backup_dir: Optional persistent filesystem destination, such as Drive.
+        backup_dir: Optional persistent filesystem destination. For example,
+            ``gdrive:backups`` stores ``<run>/model.zip`` and ``latest.json`` in
+            the backups folder of mounted My Drive.
         every_n_epochs: Regular publication/backup interval in completed epochs;
             a new best may also trigger immediate publication.
         upload_timeout: Seconds to await confirmed W&B artifact completion.
@@ -96,7 +100,7 @@ class CheckpointConfig:
 
 
 @dataclass(frozen=True)
-class WandbConfig:
+class WandbConfig(Printable):
     """Use an existing run or create one with SDK defaults; login stays with the caller.
 
     Parameters:
@@ -114,7 +118,7 @@ class WandbConfig:
 
 
 @dataclass(frozen=True)
-class Checkpoints:
+class Checkpoints(Printable):
     """Only completed checkpoint writes may be supplied to the publisher.
 
     Parameters:
@@ -148,7 +152,7 @@ class CheckpointProvider(Protocol):
 
 
 @dataclass(frozen=True)
-class TrainingEvent:
+class TrainingEvent(Printable):
     """Shared callback event. ``trainer`` also exposes backend-native controls.
 
     Parameters:

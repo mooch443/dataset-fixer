@@ -1,28 +1,43 @@
 ---
 title: "Calibration and identification"
-description: "Choose segmentation thresholds and evaluate open-set identity decisions."
+description: "Compare foreground thresholds and inspect the nearest identity match."
 ---
 
+import Figure from '../../../components/Figure.astro';
 import Example from '../../../components/Example.astro';
 
 ## Tune a foreground threshold
 
-Choose an operating point on validation data. Keep a final test split untouched. [`calibrate_prediction_thresholds`](/api/calibrate_prediction_thresholds/) needs semantic-mask ground truth. Put observations from one recording in the same fold so correlated frames cannot leak between folds.
-
-After [training](/training/train/) and [prediction](/inference/predict/), use compatible saved scores to evaluate several candidate thresholds.
+The complete script trains an instance segmentation model and compares three thresholds on the validation split. Its setup [exports foreground masks](/api/dataset/#export-format) to `reference`. For semantic segmentation, `dataset` already includes masks.
 
 <Example name="models/calibrate" />
 
-The [result](/api/thresholdcalibrationresult/) includes threshold scores and recommendations. Missing probability maps and missing scored instances have separate rerun switches. A hard mask alone cannot provide probabilities. Check [`PredictionScoreUnavailableError`](/api/predictionscoreunavailableerror/) if the backend did not return scores.
+[`calibrate_prediction_thresholds`](/api/calibrate_prediction_thresholds/) tests [0.25, 0.5 and 0.75](/api/calibrate_prediction_thresholds/#thresholds). With [`folds=2`](/api/calibrate_prediction_thresholds/#folds) and [`group_by`](/api/calibrate_prediction_thresholds/#group_by) set to the clip folder, each of the two validation clips stays intact. The printed [`calibration.recommendations`](/api/thresholdcalibrationresult/#recommendations) maps each model name to its selected threshold. Use a separate test split to measure the chosen setting.
 
 ## Recognize an individual
 
-[`Protocol`](/api/id/protocol/) assigns training, gallery and query roles. Keep identity metadata, source pixels and clips separate when choosing references. An [open-set protocol](/api/id/protocol/#open_set) includes identities absent from the reference gallery.
+Which animal is in a new crop? The complete script [trains an identification model](/training/train/#fit-the-model) on three animals, then [enrolls](/api/model/#enroll) two reference crops per animal. It compares each [validation query](/api/id/protocol/#queries) against that gallery.
 
-[`Model.enroll`](/api/model/#enroll) returns a [gallery](/api/id/gallery/) of references. Compare a query embedding with each enrolled identity. Inspect similarities and rejection decisions, especially on unfamiliar individuals.
+<Example name="models/predict_id" />
 
-## Reject unknown queries
+In the first [`ImagePrediction`](/api/imageprediction/), [`identity_id`](/api/imageprediction/#identity_id) names the closest animal. To check how close the runner-up was, print the [score for every enrolled animal](/api/id/gallery/#scores) for that same query.
 
-Use [`TrainingResult.calibrate`](/api/trainingresult/#calibrate) on an identity protocol with held-out unknowns. Select a target false positive identification rate. [`RejectionCalibration`](/api/id/rejectioncalibration/) retains the threshold and compatibility information for later queries. A gallery or encoder change requires rechecking calibration.
+<Example name="models/id_scores" />
 
-Use [attention and marking visualizations](/plotting/predictions/#inspect-an-identity) to investigate plausible matches and mistakes.
+The largest score matches the [similarity](/api/imageprediction/#similarity) above. A narrow gap is a good reason to [inspect the reference crops](/plotting/predictions/#inspect-an-identity) and check which markings influenced the decision.
+
+## Inspect a match
+
+[`id.visualize_attention`](/api/id/visualize_attention/) marks the regions that influenced two sampled queries. Compare the predicted identity (`Pred`) with the known label (`GT`) above each crop.
+
+<Example name="models/id_attention" />
+
+<Figure name="models/id-attention" alt="Two animal crops with red and blue patches showing their influence on the identity scores">Red patches favor the predicted animal over its closest rival. Blue patches favor the rival. Check whether the strongest patches fall on the animal or the background.</Figure>
+
+## Allow an unknown animal
+
+For a gallery that may be incomplete, [reserve an animal](/api/id/protocol/#open_set) to represent unknown visitors. The complete script leaves `individual-0002` out of training and enrollment. It then [calibrates a threshold](/api/model/#calibrate) on validation queries that include that animal.
+
+<Example name="models/id_rejection" />
+
+[`rejected`](/api/imageprediction/#rejected) is true when the similarity falls below the loaded threshold. This count uses the calibration queries again. Use separate clips to measure rejection accuracy.
