@@ -16,6 +16,7 @@ from .errors import DatasetValidationError, ValidationIssue
 from .dataset_comparison import dataset_report_state
 from .models import Annotation, DatasetMetadata, Sample, Task
 from .planning import (
+    balance_class_images,
     callback_description as _callback_description,
     normalize_split_ratios,
     allocate_class_groups,
@@ -635,6 +636,34 @@ def rename_classes(
             json.dumps(to_jsonable(renamed), indent=2, sort_keys=True),
             encoding="utf-8",
         )
+        return _publish(builder, progress=progress, validate_output=validate_output)
+    except Exception:
+        builder.cleanup()
+        raise
+
+
+def rebalance_classes_dataset(
+    dataset: "Dataset",
+    *,
+    target: str | int,
+    splits: list[str],
+    seed: int,
+    destination: str | Path | None,
+    name: str | None,
+    progress: bool,
+    dry_run: bool,
+    validate_output: bool = True,
+) -> "Dataset":
+    settings = {"target": target, "splits": splits, "seed": seed}
+    samples = balance_class_images(dataset._samples, **settings)
+    builder = _builder(dataset, destination, name, "rebalance-classes", settings)
+    try:
+        _print_start(builder, samples, settings)
+        if dry_run:
+            builder.cleanup()
+            return dataset
+        for sample in tqdm(samples, desc="Balancing classes", unit="image", disable=not progress):
+            builder.add_copy(sample, split=sample.split)
         return _publish(builder, progress=progress, validate_output=validate_output)
     except Exception:
         builder.cleanup()

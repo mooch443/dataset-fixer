@@ -51,6 +51,7 @@ def test_public_api_inventory_is_typed_and_documented() -> None:
         "move_n_groups",
         "remove_classes",
         "rename_classes",
+        "rebalance_classes",
         "rebalance_empty",
         "tile",
         "augment",

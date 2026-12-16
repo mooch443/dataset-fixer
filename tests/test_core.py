@@ -968,6 +968,75 @@ def test_rename_classes_is_virtual_validated_and_exported(
     assert data["names"] == {0: "apple", 1: "blemished"}
 
 
+def test_rebalance_classes_preserves_images_and_labels(tmp_path: Path) -> None:
+    fruit = "0 0.5 0.5 0.2 0.2"
+    damaged = "1 0.2 0.2 0.1 0.1\n1 0.8 0.8 0.1 0.1"
+    source = make_yolo_dataset(
+        tmp_path / "source", task="detect",
+        train_rows=[fruit, fruit, fruit, damaged, ""], val_rows=[fruit, damaged, damaged],
+    )
+    data = Dataset.open(source, task="detect", progress=False)
+    plan = data.rebalance_classes()
+    assert len(data._samples) == 8
+    assert len(plan._samples) == 10
+    exported = plan.export(destination=tmp_path / "balanced", visualize=False, progress=False)
+    reopened = Dataset.open(exported.location, task="detect", progress=False)
+    train = [s for s in reopened._samples if s.split == "train"]
+    assert sorted([[a.class_id for a in s.annotations] for s in train]) == [
+        [], [0], [0], [0], [1, 1], [1, 1], [1, 1],
+    ]
+    assert [s.relative_path for s in reopened._samples if s.split == "val"] == [
+        s.relative_path for s in data._samples if s.split == "val"
+    ]
+    assert all((exported.location / s.split / "images" / s.relative_path).is_file() for s in data._samples)
+
+
+def test_rebalance_classes_seed_and_split_selection(tmp_path: Path) -> None:
+    fruit = "0 0.5 0.5 0.2 0.2"
+    damaged = "1 0.2 0.2 0.1 0.1"
+    source = make_yolo_dataset(
+        tmp_path / "source", task="detect",
+        train_rows=[fruit, damaged, damaged], val_rows=[fruit] * 6 + [damaged] * 2,
+    )
+    data = Dataset.open(source, task="detect", progress=False)
+
+    def draws(seed):
+        plan = data.rebalance_classes(splits=("val",), seed=seed)
+        assert sum(s.split == "train" for s in plan._samples) == 3
+        return [s.image_path for s in plan._samples[len(data._samples):]]
+
+    assert len(draws(42)) == 4
+    assert draws(42) == draws(42)
+    assert draws(42) != draws(7)
+
+
+def test_rebalance_classes_counts_mixed_images_once_per_class(tmp_path: Path) -> None:
+    fruit = "0 0.5 0.5 0.2 0.2"
+    mixed = "1 0.2 0.2 0.1 0.1\n2 0.8 0.8 0.1 0.1"
+    source = make_yolo_dataset(
+        tmp_path / "source", task="detect", names=["fruit", "leaf", "stem"],
+        train_rows=[fruit, fruit, fruit, mixed],
+    )
+    data = Dataset.open(source, task="detect", progress=False)
+    for target, count in [("max", 3), ("min", 1), (2, 2)]:
+        plan = data.rebalance_classes(target)
+        train = [s for s in plan._samples if s.split == "train"]
+        assert sum(len(s.annotations) == 2 for s in train) == count
+        assert sum(len(s.annotations) == 1 for s in train) == count
+
+    with pytest.raises(ValueError, match="target"):
+        data.rebalance_classes(0)
+
+
+def test_rebalance_classes_rejects_impossible_overlap(tmp_path: Path) -> None:
+    fruit = "0 0.5 0.5 0.2 0.2"
+    source = make_yolo_dataset(
+        tmp_path / "overlap", task="detect", train_rows=[fruit, fruit + "\n1 0.2 0.2 0.1 0.1"],
+    )
+    with pytest.raises(ValueError, match="occur together"):
+        Dataset.open(source, task="detect", progress=False).rebalance_classes()
+
+
 def test_virtual_pipeline_repr_and_empty_image_rebalancing(
     tmp_path: Path,
 ) -> None:

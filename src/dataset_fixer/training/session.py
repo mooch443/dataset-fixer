@@ -73,6 +73,8 @@ class TrainingResult:
         prepared: Reusable prepared dataset.
         _model: Lazily loaded prediction model.
         _uploaded_best: Native best selection last confirmed in W&B.
+        _persisted_digest: Bundle checksum recorded after successful final publication
+            to W&B or a backup directory, used to verify that disconnecting is safe.
     """
     dataset: Any
     selection: Any

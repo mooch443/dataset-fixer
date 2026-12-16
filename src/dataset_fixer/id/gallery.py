@@ -42,6 +42,8 @@ class Gallery:
         labels: Individual label for each reference.
         references: Source, clip and observation metadata for each reference.
         model_fingerprint: Encoder/projection/preprocessing identity.
+        metadata: Enrollment settings and per-identity selection summaries.
+        _reference_dataset: Optional manifest path for saved copies of the reference images.
     """
     embeddings: np.ndarray
     labels: tuple[str, ...]
@@ -117,9 +119,12 @@ class Gallery:
     def visualize_attention(self, model, *, samples_per_identity=20, **kwargs):
         """Mean own-identity evidence, or its difference from other identity means.
 
-        Uses at most samples_per_identity clip-balanced references per identity.
-        This only limits maps being averaged; it does not change the gallery,
-        reference selection for prediction, or the references used for scoring.
+        Parameters:
+            model: Identity model compatible with the gallery.
+            samples_per_identity: Maximum number of clip-balanced references
+                to average per identity. The gallery and the references used
+                for prediction and scoring stay unchanged.
+
         Each reference is scored without itself or identical gallery pixels.
         contrast=False shows each identity's mean own-similarity attribution.
         contrast=True (default) subtracts the equally weighted mean of the other

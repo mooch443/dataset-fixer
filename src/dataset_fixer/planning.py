@@ -608,6 +608,79 @@ def _group_samples(
     return groups, group_for_path
 
 
+def balance_class_images(
+    samples: list[Sample], *, target: str | int, splits: Iterable[str], seed: int,
+) -> list[Sample]:
+    """Sample whole images independently per split, counting each class once per image."""
+    removed = set()
+    copies = []
+    for split in splits:
+        groups: dict[tuple[int, ...], list[Sample]] = defaultdict(list)
+        counts: Counter[int] = Counter()
+        for sample in samples:
+            if sample.split != split or not sample.annotations:
+                continue
+            labels = tuple(sorted({a.class_id for a in sample.annotations}))
+            groups[labels].append(sample)
+            counts.update(labels)
+        if not counts:
+            continue
+
+        if target == "max":
+            goal = max(counts.values())
+        elif target == "min":
+            goal = min(counts.values())
+        else:
+            goal = target
+        changes = {label: goal - count for label, count in counts.items()}
+        if not any(changes.values()):
+            continue
+        if all(len(labels) == 1 for labels in groups):
+            adjustments = [changes[labels[0]] for labels in groups]
+        else:
+            # One integer per distinct label combination. A copy changes every
+            # class in that image together, and no class may overshoot its goal.
+            from scipy.optimize import Bounds, LinearConstraint, milp
+
+            matrix = [[int(label in labels) for labels in groups] for label in counts]
+            lower = [
+                -len(rows) if all(changes[c] < 0 for c in labels) else 0
+                for labels, rows in groups.items()
+            ]
+            upper = [max(0, min(changes[c] for c in labels)) for labels in groups]
+            result = milp(
+                [1 if limit else -1 for limit in upper], integrality=1,
+                bounds=Bounds(lower, upper),
+                constraints=LinearConstraint(matrix, list(changes.values()), list(changes.values())),
+            )
+            if not result.success:
+                raise ValueError(
+                    f"Cannot balance {split} to {goal} images per class with whole images "
+                    f"because classes occur together. Image counts: {dict(counts)}"
+                )
+            adjustments = result.x.round().astype(int).tolist()
+
+        rng = random.Random(f"{seed}:{split}")
+        occupied = {str(s.relative_path.with_suffix(".txt")).casefold() for s in samples if s.split == split}
+        index = 0
+        for rows, change in zip(groups.values(), adjustments):
+            if change < 0:
+                removed.update(id(s) for s in rng.sample(rows, -change))
+                continue
+            for original in rng.choices(rows, k=change):
+                copy = clone_sample(original)
+                path = original.relative_path
+                while True:
+                    index += 1
+                    candidate = path.with_stem(f"{path.stem}__balance_{index}")
+                    if str(candidate.with_suffix(".txt")).casefold() not in occupied:
+                        break
+                copy.relative_path = candidate
+                copies.append(copy)
+
+    return [s for s in samples if id(s) not in removed] + copies
+
+
 def select_empty_images(
     samples: list[Sample],
     *,

@@ -29,7 +29,7 @@ print(exported.location)
 print(exported.data_yaml)
 ```
 
-`split()`, `move_images_with_classes()`, `move_n_groups()`, `remove_classes()`, `rebalance_empty()`, `augment()`, and `tile()` are immutable
+`split()`, `move_images_with_classes()`, `move_n_groups()`, `remove_classes()`, `rebalance_classes()`, `rebalance_empty()`, `augment()`, and `tile()` are immutable
 in-memory planning operations. Only `export()` writes files. Export validates
 before atomic publication, records every effective setting and tool/environment
 version, and maps each output image back to its parent and ultimate original in
@@ -637,6 +637,19 @@ visualization enabled, the visual summaries are panels in the single
 footprints are inverse-mapped into source coordinates before unioning; an
 unsupported non-projective transform is reported explicitly and excluded from
 exact aggregates.
+
+After splitting, use `data.rebalance_classes(seed=42).export(destination="balanced")`
+to keep every training image and sample additional images with replacement until
+each class present in `train` matches the largest class. Export writes separate
+copies with all annotations intact. Background images, validation and test stay
+unchanged. Use `target="min"` to downsample or `target=500` for a fixed count.
+The default is `splits=("train",)`. If you select multiple splits, each is
+balanced independently.
+
+An image counts once for each class it contains, regardless of instance count.
+If every image of a rare class also contains the largest class, copying those
+images would increase both counts. In cases like this where the requested
+balance is impossible, the operation raises `ValueError`.
 
 `rebalance_empty(max_empty_fraction=...)` deterministically downsamples empty
 images without duplicating data. The cap is applied independently to each
@@ -1345,6 +1358,7 @@ The intentionally small public API is:
 - `Dataset.split`
 - `Dataset.remove_classes`
 - `Dataset.rename_classes`
+- `Dataset.rebalance_classes`
 - `Dataset.rebalance_empty`
 - `Dataset.tile`
 - `Dataset.augment`

@@ -28,6 +28,7 @@ from .operations import (
     export_dataset,
     move_images_with_classes as materialize_move_images_with_classes,
     move_n_groups as materialize_move_n_groups,
+    rebalance_classes_dataset,
     rebalance_empty_dataset,
     remove_classes as materialize_remove_classes,
     rename_classes as materialize_rename_classes,
@@ -35,6 +36,7 @@ from .operations import (
 )
 from .planning import (
     PlannedOperation,
+    balance_class_images,
     callback_description,
     clone_sample,
     derived_name,
@@ -1174,6 +1176,42 @@ class Dataset:
             operation,
             samples=self._samples,
             metadata=metadata,
+            name=name,
+        )
+
+    def rebalance_classes(
+        self,
+        target: Literal["max", "min"] | int = "max",
+        *,
+        splits: Iterable[Literal["train", "val", "test"]] | None = ("train",),
+        seed: int = 42,
+        name: str | None = None,
+    ) -> "Dataset":
+        """Balance image counts for classes present in each selected split.
+
+        Parameters:
+            target: "max" keeps originals and samples extra images with replacement.
+                "min" downsamples, and a positive integer sets an exact count.
+            splits: Splits to balance independently. None selects all splits.
+            seed: Seed for reproducible image selection.
+            name: Optional virtual-derivative name.
+
+        Each image counts once per class. Background images are preserved.
+        Raises ValueError if co-occurring classes prevent reaching the target
+        without adding to a full class or removing from a deficient one.
+        """
+
+        self._require_vector_annotations("Dataset.rebalance_classes")
+        if self.task == Task.ID:
+            raise ValueError("Use Dataset.with_sampling() for identity datasets")
+        if target not in ("max", "min") and (type(target) is not int or target < 1):
+            raise ValueError("target must be 'max', 'min', or a positive integer")
+        selected = sorted({normalize_split(s) for s in splits}) if splits is not None else sorted(self.splits)
+        settings = {"target": target, "splits": selected, "seed": seed}
+        projected = balance_class_images(self._samples, **settings) if self._projection_exact else self._samples
+        return self._with_plan(
+            PlannedOperation("rebalance-classes", settings, settings),
+            samples=projected,
             name=name,
         )
 
@@ -3373,6 +3411,8 @@ class Dataset:
                     current = materialize_remove_classes(current, **kwargs)
                 elif operation.kind == "rename-classes":
                     current = materialize_rename_classes(current, **kwargs)
+                elif operation.kind == "rebalance-classes":
+                    current = rebalance_classes_dataset(current, **kwargs)
                 elif operation.kind == "rebalance-empty":
                     current = rebalance_empty_dataset(current, **kwargs)
                 elif operation.kind == "tile":

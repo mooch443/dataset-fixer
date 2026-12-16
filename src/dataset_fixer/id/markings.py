@@ -179,21 +179,29 @@ def explain_markings(model, source=None, *, gallery, identity_id, samples_per_id
                      device=None, destination=None, show=True):
     """Show cross-clip patch matches and their Captum-measured effects.
 
-    source defaults to the gallery's references; otherwise pass a labeled ID
-    Dataset with clip metadata. Inspect at most samples_per_identity images of
-    the requested identity, balanced across clips/tracklets. patches bounds reported
-    candidates; patch_fraction sets their width at the model's input resolution.
-    One figure contains at most patches rows, one per marking, and up to columns
-    matched examples of the requested identity per row, one image per cell.
-    context_fraction adds display context on each side of the outlined patch
-    (default 1 gives three times its width). Fewer examples are shown when fewer
-    independent matches are available; all measurements remain in the table.
+    Parameters:
+        model: Identity model compatible with the gallery.
+        source: Labeled ID dataset with clip metadata. Defaults to gallery references.
+        gallery: Enrolled references for at least two individuals.
+        identity_id: Enrolled individual to inspect across at least two clips.
+        samples_per_identity: Maximum images to inspect, balanced across clips and tracklets.
+        patches: Maximum candidate markings to measure, one per figure row.
+        patch_fraction: Patch width as a fraction of model input size in (0, 0.5].
+        context_fraction: Extra context on each side in patch widths. The default
+            of 1 displays three times the patch width.
+        columns: Maximum matched examples per row, one image per cell.
+        device: Optional inference device. Defaults to the model's device.
+        destination: Optional grid filename. Also saves CSV and JSON reports
+            and an NPZ containing original and altered inputs.
+        show: Whether to display the grid.
+
+    Fewer examples are shown when fewer independent matches are available.
+    All measurements remain in the table.
     These display settings never change the measured ablation regions.
 
     Returns a DataFrame with one measurement per patch/image. Its attrs contain
     settings, limitations and equally weighted per-clip summaries. Positive
     effect means blurring the patch reduces the focal-vs-strongest-rival margin.
-    destination saves the grid plus CSV/JSON and original/altered input NPZs.
     No training, enrollment changes, or W&B metrics are performed.
     """
     import pandas as pd
