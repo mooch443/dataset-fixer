@@ -21,6 +21,10 @@ async function start(runtime, packages) {
 from contextlib import chdir
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
+from tqdm import tqdm
+
+# The WebAssembly runtime has no Python threads for tqdm's optional monitor.
+tqdm.monitor_interval = 0
 import dataset_fixer
 
 def run_example(code):

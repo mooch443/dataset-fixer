@@ -53,14 +53,19 @@ def git(*args):
     return subprocess.check_output(["git", *args], cwd=SRC, text=True).strip()
 
 
-def prepare():
+def source_revision():
     # The source checkout can be a historical tag while the docs harness stays current.
     revision = git("rev-parse", "HEAD")
     release = git("describe", "--tags", "--match", "v[0-9]*", "--abbrev=0", "--always")
     ref = revision
     if release.startswith("v") and not git("diff", "--name-only", release, revision, "--", ".", "../pyproject.toml"):
         ref = release
-    meta = dict(revision=revision, release=release, ref=ref, runtime=RUNTIME, packages=PACKAGES)
+    return ref, git("rev-parse", ref + "^{commit}")
+
+
+def prepare():
+    ref, revision = source_revision()
+    meta = dict(revision=revision, ref=ref, runtime=RUNTIME, packages=PACKAGES)
     (DOCS / ".generated").mkdir(exist_ok=True)
     (DOCS / ".generated/release.json").write_text(json.dumps(meta))
     runtime()

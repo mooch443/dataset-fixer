@@ -3,8 +3,10 @@ import { Code } from '@astrojs/starlight/components';
 import release from '../../.generated/release.json';
 
 const snippets = import.meta.glob('/examples/**/*.py', { eager: true, query: '?raw', import: 'default' });
+const outputs = import.meta.glob('/examples/**/*.txt', { eager: true, query: '?raw', import: 'default' });
 const { name, live = false } = Astro.props;
 const code = snippets[`/examples/${name}.py`] as string;
+const sample = (outputs[`/examples/${name}.txt`] as string | undefined)?.trimEnd();
 if (!code) throw new Error(`Unknown documentation example: ${name}`);
 ---
 <div data-example={name}>
@@ -18,7 +20,7 @@ if (!code) throw new Error(`Unknown documentation example: ${name}`);
       </div>
       <textarea aria-label={`Edit ${name.split('/').pop()} example`} spellcheck="false"
         rows={code.trimEnd().split('\n').length} set:text={code.trimEnd()}></textarea>
-      <pre aria-live="polite" data-pagefind-ignore hidden></pre>
+      <pre aria-live="polite" data-pagefind-ignore data-status="sample" hidden={!sample} set:text={sample}></pre>
       <div class="info">
         <span>Runs in your browser · ~42 MB first run</span>
         <a download href="/data/animals.zip">Download dataset ↓</a>
@@ -60,5 +62,7 @@ if (!code) throw new Error(`Unknown documentation example: ${name}`);
   .live pre { padding:.9rem 1rem; border-top:1px solid var(--sl-color-gray-5); white-space:pre-wrap;
     overflow-wrap:anywhere; max-height:21rem; background:var(--sl-color-bg); }
   .live pre[data-status=error] { color:var(--sl-color-red-high); }
+  .live pre[data-status=sample]::before { content:"Sample output"; display:block;
+    color:var(--sl-color-text-accent); margin-bottom:.4rem; font-size:.8rem; }
   .live [hidden] {display:none;}
 </style>

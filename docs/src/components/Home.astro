@@ -4,7 +4,10 @@ import release from '../../.generated/release.json';
 ---
 <div class="intro">
   <div>
-    <div class="meta">Python ≥ 3.11 <span>/</span> {release.ref.slice(0, 8)} <span>/</span> MIT</div>
+    <div class="meta">Python ≥ 3.11 <span>/</span>
+      {release.ref !== release.revision && `${release.ref} · `}
+      <a href={`https://github.com/mooch443/dataset-fixer/tree/${release.revision}`}>{release.revision.slice(0, 7)}</a>
+      <span>/</span> MIT</div>
     <h1 id="_top" data-page-title>dataset-fixer</h1>
     <p>Validate, transform and compare computer vision datasets. Trace every crop back to its source.</p>
     <Install />
@@ -35,7 +38,8 @@ import release from '../../.generated/release.json';
 <style>
   .intro { display:grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items:center; gap:clamp(2rem,4vw,4rem); padding-block: clamp(1.5rem,5vw,4rem) 2.5rem; }
   .meta, figcaption { font: .82rem var(--sl-font-mono); color:var(--sl-color-gray-2); }
-  .meta span { color:var(--sl-color-text-accent); margin-inline:.48rem; }
+  .meta span, .meta a { color:var(--sl-color-text-accent); }
+  .meta span { margin-inline:.48rem; }
   h1 { font-family:var(--sl-font-mono); font-size:clamp(2rem,4.7vw,4.3rem); color:var(--sl-color-white); line-height:1.15; letter-spacing:-.06em; margin:.9rem 0; }
   p { color:var(--sl-color-gray-2); font-size:clamp(1.05rem,1.3vw,1.22rem); line-height:1.55; margin:0 0 1.4rem; max-width:42ch; }
   .actions { display:flex; align-items:center; flex-wrap:wrap; gap:1.4rem; margin-top:1.5rem; }

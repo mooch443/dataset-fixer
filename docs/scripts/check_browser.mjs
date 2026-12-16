@@ -60,11 +60,15 @@ try {
     for (const name of names) {
       const block = page.locator(`[data-example="data/${name}"]`);
       const output = block.locator('pre');
+      const sample = await output.textContent();
+      if (name === 'open') assert(sample, 'The opening example needs sample output');
       const run = block.locator('[data-run]');
       await run.click();
       await block.locator('pre:not([data-status=busy]):visible').waitFor({timeout:135000});
       const result = await output.innerText();
       assert.equal(await output.getAttribute('data-status'), 'done', result);
+      assert.doesNotMatch(result, /TqdmMonitorWarning|Traceback/);
+      if (sample) assert.equal(await output.textContent(), sample);
       assert.match(result, expected[name]);
       console.log(`Verified browser example ${name}`);
       if (name === 'split') {

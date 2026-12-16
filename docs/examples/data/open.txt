@@ -1,0 +1,3 @@
+detect
+{0: 'frog', 1: 'lizard', 2: 'bird'}
+('train',)

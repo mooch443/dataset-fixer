@@ -98,8 +98,11 @@ def refresh_data(cache):
 def run(name):
     source = EXAMPLES / f"{name}.py"
     print(f"Running {source.name}", flush=True)
-    with redirect_stdout(StringIO()):
+    with redirect_stdout(StringIO()) as output:
         scope = run_path(str(source))
+    expected = source.with_suffix(".txt")
+    if expected.exists() and not EXECUTIONS[name]:
+        assert output.getvalue() == expected.read_text(), f"Sample output changed for {name}"
     EXECUTIONS[name] += 1
     return scope
 

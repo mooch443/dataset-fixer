@@ -1,7 +1,7 @@
 """Generate the Starlight Python reference without importing training dependencies.
 
 Run with Python 3.11+ from any directory. The source checkout can be selected
-with DATASET_FIXER_SRC (the directory containing dataset_fixer) and DOCS_REVISION.
+with DATASET_FIXER_SRC (the directory containing dataset_fixer).
 """
 from __future__ import annotations
 
@@ -11,16 +11,15 @@ from dataclasses import dataclass, field
 from functools import cache
 from importlib.util import resolve_name
 import json
-import os
 from pathlib import Path
 import re
-import subprocess
+
+from scripts.prepare import SRC, source_revision
 
 
 ROOT = Path(__file__).resolve().parent
 CONTENT = ROOT / "src/content/docs"
 SIDEBAR = ROOT / ".generated/sidebar.json"
-SRC = Path(os.environ.get("DATASET_FIXER_SRC", ROOT.parent / "src")).resolve()
 PACKAGE = "dataset_fixer"
 REPOSITORY = "https://github.com/mooch443/dataset-fixer"
 
@@ -526,8 +525,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Fail if any API page or the sidebar needs regeneration.")
     args = parser.parse_args()
-    revision = os.environ.get("DOCS_REVISION") or subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=SRC, text=True).strip()
+    _, revision = source_revision()
     entries = inventory()
     files = Reference(entries, revision).render()
     stale = set((CONTENT / "api").rglob("*.md")) - files.keys()
