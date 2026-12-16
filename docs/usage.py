@@ -141,7 +141,7 @@ def manifest():
     for name in sorted(set(guide_names()) | {name for _, name, _ in USAGE.values()}):
         task, setup = RECIPES[name]
         program = script(name)
-        programs[name] = dict(script=program, setup=bool(setup), task=task, backend=backend(name),
+        programs[name] = dict(script=program, setup=bool(setup), task=task, backend=backend(name), plot=PLOTS.get(name),
                               photos=needs_photos(program),
                               trained=any(step.startswith("models/train_") or step == "models/id_train_open"
                                           for step in (*setup, name)))

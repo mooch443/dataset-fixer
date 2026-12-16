@@ -101,6 +101,26 @@ try {
     assert.equal(await card.locator('details pre code').textContent(), script);
   }
   console.log('Verified model source syntax and independent guide and API copies against downloads.');
+  await page.goto(url + '/loading/open/');
+  const location = page.locator('main a[href="/api/dataset/#open-location"]').first();
+  const tip = page.getByRole('tooltip');
+  await location.hover();
+  await tip.waitFor();
+  assert.match(await tip.innerText(), /Dataset\.open[\s\S]*location: str \| Path[\s\S]*Dataset root, ZIP/);
+  assert.equal(await location.getAttribute('aria-describedby'), 'api-preview');
+  await tip.hover();
+  await page.keyboard.press('Escape');
+  await tip.waitFor({state:'hidden'});
+  assert.equal(await location.getAttribute('aria-describedby'), null);
+  await page.mouse.move(0, 0);
+  await page.locator('main a[href="/api/dataset/#open"]').first().focus();
+  await page.keyboard.press('Tab');
+  await tip.waitFor();
+  assert.match(await tip.innerText(), /location: str \| Path/);
+  await page.keyboard.press('Enter');
+  await page.waitForURL(url + '/api/dataset/#open-location');
+  assert.equal(downloads, 0, 'Reading API previews should not load Python');
+  console.log('Verified API previews on hover and keyboard focus, dismissal and deep linking.');
   // Check every distinct live program in the built pages, including the homepage.
   const cases = new Map();
   for await (const file of glob('**/index.html', {cwd: root})) {

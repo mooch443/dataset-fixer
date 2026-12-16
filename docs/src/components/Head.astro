@@ -1,0 +1,8 @@
+---
+import Head from '@astrojs/starlight/components/Head.astro';
+import { markdownPath } from '../markdown-path';
+const markdown = markdownPath(Astro.url);
+---
+<Head />
+<link rel="describedby" type="text/plain" href="/llms.txt" />
+{markdown && <link rel="alternate" type="text/markdown" href={markdown} />}

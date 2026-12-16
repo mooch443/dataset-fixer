@@ -12,6 +12,10 @@ The build uses the repository test interpreter when available and otherwise `pyt
 
 ## Edit content
 
+Check each new feature or API change against the guides, examples, signatures and printed results. The reference generator also builds the hover and keyboard previews from the same parameter descriptions, types and defaults. Try the affected links in the local preview.
+
+The site publishes [an agent index](https://fixer.potoo.dev/llms.txt), [all documentation in one file](https://fixer.potoo.dev/llms-full.txt) and a Markdown version of each page at its URL plus `index.md`. These come from the same content as the reader-facing pages. Page headers advertise the index and the alternate Markdown URL. The footer links work without JavaScript. Keep the generated files out of version control.
+
 - Edit the [Markdown pages](src/content/docs) and navigation in [astro.config.mjs](astro.config.mjs). Organize by operation. Never create pages solely for different model families or tasks.
 - Every example must work for every applicable model family and task. Show identical code once. Add inline Starlight tabs only when code, configuration, input requirements or interpretation differ. Use `syncKey="model"` for YOLO, RF-DETR, nnU-Net and Identification. Use `syncKey="task"` independently for Detection, Instance segmentation, Semantic segmentation, Pose, POLO and Identification. Include only relevant choices and avoid nested tabs.
 - Treat each page and example as an independent entry point. A reader must be able to copy or download the complete program there and run it twice from a fresh interpreter without preparing another example first. Show required files, source syntax, optional dependencies and external access beside the example. Give model paths and run IDs concrete values and explain which parts to replace. Keep shared model forms in [ModelSources.md](src/components/ModelSources.md).

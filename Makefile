@@ -7,6 +7,7 @@ export ASTRO_TELEMETRY_DISABLED = 1
 docs: docs-prepare
 	$(PYTHON) docs/check_examples.py --publish build/fixer.potoo.dev
 	$(PYTHON) docs/scripts/check_links.py
+	$(PYTHON) docs/scripts/check_agent_docs.py
 
 docs-dev: docs-prepare
 	pnpm --dir docs exec astro dev

@@ -307,14 +307,16 @@ def fields(node):
         yield item.target.id, annotation(item.annotation), default_value(value), init
 
 
+def parameter(arg, hint, default):
+    if hint:
+        arg += ": " + hint
+    if default:
+        arg += (" = " if hint else "=") + default
+    return arg
+
+
 def signature(name, params, result):
-    args = []
-    for arg, hint, default in params:
-        if hint:
-            arg += ": " + hint
-        if default:
-            arg += (" = " if hint else "=") + default
-        args.append(arg)
+    args = [parameter(*param) for param in params]
     tail = ")" + (f" -> {result}" if result else "")
     line = name + "(" + ", ".join(args) + tail
     if len(line) > 85 and args:
@@ -361,6 +363,7 @@ class Reference:
     def __init__(self, entries, revision):
         self.entries = entries
         self.source = f"{REPOSITORY}/blob/{revision}/src/"
+        self.tooltips = {}
         self.links = {}
         for key, entry in entries.items():
             for alias in [key, *entry.aliases]:
@@ -386,9 +389,25 @@ class Reference:
     def source_link(self, entry, node):
         return f"[Source]({self.source}{entry.path.relative_to(SRC).as_posix()}#L{node.lineno})"
 
+    def tooltip(self, entry, anchor, label, code, text):
+        # Use the same anchors and docstrings as the visible reference tables.
+        path = f"/{entry.slug}/" + (f"#{anchor}" if anchor else "")
+        summary = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", self.prose(text, entry.key))
+        if len(summary) > 320:
+            summary = summary[:316].rsplit(" ", 1)[0] + "…"
+        self.tooltips[path] = dict(label=label, code=code, summary=summary)
+
+    def callable_tooltip(self, entry, key, anchor, params, result, summary):
+        args = [parameter(arg, "", default) for arg, _, default in params]
+        shown = args[:3] + (["…"] if len(args) > 3 else [])
+        code = f"{key}({', '.join(shown)})"
+        if result:
+            code += f" -> {result}"
+        self.tooltip(entry, anchor, "Method" if anchor else "Function", code, summary)
+
     def details(self, entry, key, doc, params, result, *, attributes=False):
         descriptions = {name: text for section in doc.parameters.values() for name, text in section.items()}
-        args = {arg.lstrip("*"): (arg, hint) for arg, hint, _ in params if arg not in {"*", "/"}}
+        args = {arg.lstrip("*"): (arg, hint, default) for arg, hint, default in params if arg not in {"*", "/"}}
         mismatch = args.keys() ^ {name for name, text in descriptions.items() if text}
         if mismatch:
             raise ValueError(f"Check parameter descriptions for {key}: {sorted(mismatch)}")
@@ -398,16 +417,19 @@ class Reference:
             label = "Fields" if attributes and title == "Parameters" else title
             values = []
             for name, text in rows.items():
-                arg, hint = args[name]
+                arg, hint, default = args[name]
                 code = f"`{arg}`"
                 if attributes:
-                    code = f'<span id="{name}">{code}</span><br/>`{hint}`'
+                    anchor = name
+                    code = f'<span id="{anchor}">{code}</span><br/>`{hint}`'
                 else:
                     prefix = key.removeprefix(entry.key + ".") + "-" if key != entry.key else ""
                     if isinstance(entry.node, ast.ClassDef) and key == entry.key:
                         prefix = "init-"
                     anchor = prefix + name
                     code = f'<span id="{anchor}">[{code}](#{anchor})</span>'
+                kind = "Field" if attributes else "Parameter"
+                self.tooltip(entry, anchor, f"{kind} · {key}", parameter(arg, hint, default), text)
                 description = self.prose(text, entry.key)
                 if (key, name) in {("train", "weights"), ("Dataset.visualize", "weights")}:
                     description += (' Use `weights="local.pt"`, `weights="animals-model.zip"`, `weights="gdrive:models/local.pt"` or '
@@ -449,6 +471,7 @@ class Reference:
             if more:
                 yield self.prose(more, entry.key)
             hint = result or RESULTS[key]
+            self.tooltip(entry, node.name, "Property", f"{key}: {hint}", summary)
             output = f"[`{hint}`]({self.links[hint]})" if hint in self.links else f"`{hint}`"
             yield f"Property · {output} · {self.source_link(entry, node)}"
             return
@@ -459,6 +482,7 @@ class Reference:
         if more:
             yield self.prose(more, entry.key)
         params = list(arguments(node))
+        self.callable_tooltip(entry, key, node.name, params, result or RESULTS.get(key), summary)
         yield signature(f"{entry.node.name}.{node.name}", params, result)
         yield from self.details(entry, key, doc, params, result)
         yield self.source_link(entry, node)
@@ -470,6 +494,7 @@ class Reference:
             for item in node.body:
                 if isinstance(item, ast.Assign):
                     name = ast.unparse(item.targets[0])
+                    self.tooltip(entry, name.lower(), "Member", f"{entry.key}.{name} = {ast.unparse(item.value)}", "")
                     values.append((f'<span id="{name.lower()}">`{node.name}.{name}`</span>', f"`{ast.unparse(item.value)}`"))
             yield table(("Member", "Value"), values)
         methods = {item.name: item for item in node.body if isinstance(item, ast.FunctionDef)}
@@ -512,6 +537,10 @@ class Reference:
         if key == "Model":
             yield "import { Content as ModelSources } from '../../../components/ModelSources.md';"
         summary, _, more = doc.intro.partition("\n\n")
+        if isinstance(node, ast.FunctionDef):
+            self.callable_tooltip(entry, key, "", arguments(node), annotation(node.returns) or RESULTS.get(key), summary)
+        else:
+            self.tooltip(entry, "", "Class" if isinstance(node, ast.ClassDef) else "Python API", key, summary)
         yield self.prose(summary, key)
         scope, _, name = key.rpartition(".")
         module_name = f"{PACKAGE}.{scope}" if scope else PACKAGE
@@ -582,6 +611,7 @@ class Reference:
         pages["api/index"] = "\n\n".join(index) + "\n"
         files = {reference_path(slug): body for slug, body in pages.items()}
         files[SIDEBAR] = json.dumps(sidebar, indent=2) + "\n"
+        files[ROOT / ".generated/tooltips.json"] = json.dumps(self.tooltips, ensure_ascii=False) + "\n"
         return files
 
 

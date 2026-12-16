@@ -66,3 +66,16 @@ starlight-tabs .tablist-wrapper li.tab a[role=tab]:focus-visible {
 .sidebar-content ul.top-level > li > a.large:is(:hover, [aria-current]) {
   color:var(--sl-color-text-accent);
 }
+
+#api-preview {
+  position:fixed; z-index:100; width:min(25rem, calc(100vw - 1.5rem));
+  max-height:calc(100vh - 1.5rem); overflow:auto; overflow-wrap:anywhere;
+  padding:.85rem 1rem; border:1px solid var(--sl-color-gray-5); border-radius:.55rem;
+  background:var(--sl-color-bg-sidebar); color:var(--sl-color-gray-1);
+  box-shadow:0 .4rem 1.5rem #0003; font-size:.9rem; line-height:1.55;
+}
+#api-preview > div { color:var(--sl-color-text-accent); font-weight:600; font-size:.82rem; }
+#api-preview > code { display:block; font-size:.94rem; color:var(--sl-color-white); margin-top:.22rem; }
+#api-preview p { margin:.55rem 0 0; }
+#api-preview p:empty { display:none; }
+#api-preview p code { color:var(--sl-color-white); font-size:.88em; }

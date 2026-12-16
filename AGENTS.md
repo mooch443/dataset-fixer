@@ -11,6 +11,12 @@
 - Keep model source syntax identical at every entry point. Use `resolve_model_source` for model references and `filesystem_path` for paths including mounted `gdrive:` files. Never add a second parser to a trainer, loader or comparison function. Exercise each supported form through all applicable consumers when changing it.
 - Public configuration and result objects must have a concise, readable printout. Avoid loading model weights, expanding large arrays or disclosing credentials when printing.
 
+## Find and update the documentation
+
+- Start with the [documentation index](https://fixer.potoo.dev/llms.txt) and fetch the relevant Markdown pages. The [full text](https://fixer.potoo.dev/llms-full.txt) includes all guides and the public API. Each documentation URL also has an `index.md` version, for example [Dataset](https://fixer.potoo.dev/api/dataset/index.md).
+- For work in this checkout, use the matching source, [guides](docs/src/content/docs), [examples](docs/examples) and [maintenance instructions](docs/README.md). Run `make docs-prepare` to regenerate the reference in `docs/src/content/docs/api/`. Edit docstrings, examples and guides directly. Build outputs are generated.
+- Check every new feature and API change against the documentation in the same change. Verify the affected guides, examples, public signatures, parameters, defaults, return values, API previews and agent-readable pages. Update any affected content and checks, including source forms and model/task support. Run `make docs-check` before release.
+
 ## Documentation examples
 
 - Treat every page as an entry point. Every example must run independently in a fresh Python process and be safe to repeat. Include imports, inputs, prerequisites and task selection in the same example’s complete script. Explain source syntax and file requirements where readers supply them. Never assume variables, checkpoints or exports from another example.

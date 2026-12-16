@@ -2,11 +2,9 @@ import { readFileSync } from 'node:fs';
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import terminal from 'starlight-theme-terminal';
+import { guideSections } from './src/guide-sections.mjs';
 
 const reference = JSON.parse(readFileSync(new URL('./.generated/sidebar.json', import.meta.url)));
-const section = (label, prefix, pages) => ({
-  label, collapsed: true, items: pages.map(page => ({ slug: `${prefix}/${page}` })),
-});
 
 export default defineConfig({
   site: 'https://fixer.potoo.dev',
@@ -20,18 +18,15 @@ export default defineConfig({
       plugins: [terminal()],
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/mooch443/dataset-fixer' }],
       components: {
+        Head: './src/components/Head.astro',
+        EditLink: './src/components/DocLinks.astro',
         Hero: './src/components/Home.astro',
         SocialIcons: './src/components/Nav.astro',
       },
       customCss: ['./src/styles/docs.css'],
       sidebar: [
         { label: 'Get started', slug: 'start' },
-        section('Loading / Validation', 'loading', ['open', 'validation', 'formats', 'synthetic']),
-        section('Exploration', 'exploration', ['inspect', 'split', 'transform', 'export']),
-        section('Training', 'training', ['train', 'configure', 'checkpoints']),
-        section('Inference', 'inference', ['models', 'predict', 'compare', 'calibrate']),
-        section('Plotting', 'plotting', ['datasets', 'predictions', 'reports', 'style']),
-        section('W&B · CoreWeave', 'integrations', ['wandb']),
+        ...guideSections,
         { label: 'API reference', collapsed: true, items: [
           { label: 'All symbols', slug: 'api' }, ...reference.map(group => ({...group, collapsed: true})),
         ] },

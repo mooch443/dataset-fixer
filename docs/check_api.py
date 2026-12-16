@@ -4,10 +4,11 @@ import ast
 from enum import Enum
 from importlib import import_module
 import inspect
+import json
 import re
 import sys
 
-from generate_api import PACKAGE, SRC, inventory, reference_path
+from generate_api import PACKAGE, ROOT, SRC, inventory, reference_path
 from usage import USAGE
 
 
@@ -67,9 +68,16 @@ def main():
         for name in import_module(namespace).__all__:
             expected.add(f"{namespace}.{name}".removeprefix(PACKAGE + "."))
 
+    previews = json.loads((ROOT / ".generated/tooltips.json").read_text())
     checked = set()
     for key, entry in inventory().items():
         page = reference_path(entry.slug).read_text(encoding="utf-8")
+        # Check the emitted links independently of how Python parameters are grouped.
+        anchors = re.findall(r'<span id="([^"]+)">|^### (\w+)$', page, re.MULTILINE)
+        for fragment in ["", *("#" + (field or method) for field, method in anchors)]:
+            target = f"/{entry.slug}/{fragment}"
+            if not previews.get(target, {}).get("code"):
+                raise ValueError(f"Missing API link preview for {target}")
         obj = exported(key)
         module, _, name = f"{PACKAGE}.{key}".rpartition(".")
         if f"\nfrom {module} import {name}\n" not in page:

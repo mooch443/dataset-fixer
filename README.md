@@ -38,6 +38,8 @@ Opening validates the labels immediately. Expect detection data with three class
 
 [Get started](https://fixer.potoo.dev/start/) · [Search the API](https://fixer.potoo.dev/api/) · [Build and update the website](docs/README.md)
 
+For coding agents, use the [Markdown index](https://fixer.potoo.dev/llms.txt) to find a guide or API entry, or download the [full documentation](https://fixer.potoo.dev/llms-full.txt). See [AGENTS.md](AGENTS.md) for working in this repository.
+
 - [Load and validate data](https://fixer.potoo.dev/loading/open/)
 - [Explore, split and transform datasets](https://fixer.potoo.dev/exploration/inspect/)
 - [Train a model](https://fixer.potoo.dev/training/train/)

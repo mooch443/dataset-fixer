@@ -1,0 +1,19 @@
+---
+import EditLink from '@astrojs/starlight/components/EditLink.astro';
+import { markdownPath } from '../markdown-path';
+const markdown = markdownPath(Astro.url);
+---
+<EditLink />
+<nav aria-label="Documentation formats" data-pagefind-ignore class="print:hidden">
+  {markdown && <a href={markdown} rel="alternate" type="text/markdown">View as Markdown</a>}
+  <a href="/llms.txt">Agent index</a>
+  <a href="/llms-full.txt">Full documentation (text)</a>
+</nav>
+<script>
+  import '../api-preview';
+</script>
+<style>
+  nav { display:flex; flex-wrap:wrap; gap:.4rem 1.3rem; }
+  a { color:var(--sl-color-gray-2); text-underline-offset:.2em; }
+  a:hover, a:focus-visible { color:var(--sl-color-text-accent); }
+</style>
