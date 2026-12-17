@@ -15,6 +15,7 @@ import release from '../../.generated/release.json';
       <a href="/start/">Get started <span aria-hidden="true">→</span></a>
       <a href="/api/">API reference</a>
     </div>
+    <p class="agent-hint">Coding with AI? Share <a href="/llms.txt">llms.txt</a> with your assistant for a Markdown index of the guides and API.</p>
   </div>
   <figure>
     <div class="sample">
@@ -47,6 +48,8 @@ import release from '../../.generated/release.json';
   .actions a { text-decoration:none; font-size:.96rem; font-weight:550; }
   .actions a:first-child { padding:.66rem 1.1rem; border-radius:.4rem; background:var(--sl-color-text-accent); color:var(--sl-color-black); }
   .actions span { margin-inline-start:.55rem; }
+  .agent-hint { margin:1rem 0 0; font-size:.94rem; max-width:48ch; }
+  .agent-hint a { font-family:var(--sl-font-mono); color:var(--sl-color-text-accent); }
   .sample { display:grid; border-radius: .75rem; overflow:hidden; }
   .sample img { grid-area:1/1; width:100%; height:auto; }
   [hidden] { display:none; }

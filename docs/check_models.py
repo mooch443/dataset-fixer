@@ -35,7 +35,7 @@ def check(family, task, figures):
     scope = {}
     bindings = {}
 
-    def run(name):
+    def run(name, *, share=True):
         source = EXAMPLES / f"{name}.py"
         print(f"Running {source.name} for {family}/{task}", flush=True)
         key = f"models/{name}"
@@ -58,10 +58,12 @@ def check(family, task, figures):
         if published:
             record(key, output.getvalue())
         bindings[key] = {k: v for k, v in namespace.items() if k not in before or v is not before[k]}
-        scope.update(bindings[key])
+        if share:
+            scope.update(bindings[key])
         if log := os.environ.get("FIXER_DOCS_COVERAGE"):
             with open(log, "a", encoding="utf-8") as stream:
                 print(name, file=stream)
+        return bindings[key]
 
     run("data")
     assert scope["task"] == task
@@ -77,8 +79,19 @@ def check(family, task, figures):
         assert result.best_weights.is_file()
         assert result.resumable_checkpoint.is_file()
         assert result.bundle.path.is_file() and result.finished
+        def check_fine_tuning(tuned):
+            assert tuned.finished and tuned.bundle.path.is_file()
+            assert tuned.output_dir != result.output_dir and result.bundle.path.is_file()
+            assert tuned.selection.weights.is_file() and tuned.selection.resume is None
+            assert tuned.selection.family == result.selection.family and tuned.selection.task == task
+
+        # These examples open their own sessions. Keep the original session
+        # paired with its result for subsequent evaluation and publication.
+        check_fine_tuning(run("fine_tune", share=False)["tuned"])
         run("checkpoints")
         run("save_local")
+        if family in {"yolo", "rfdetr"}:
+            check_fine_tuning(run("fine_tune_files", share=False)["adapted"])
         if family == "yolo" and task == "detect":
             run("local")
             assert scope["model"].kind == "ultralytics"
@@ -119,11 +132,16 @@ def check(family, task, figures):
     if task in ("segment", "semantic_segment"):
         run("calibrate")
         assert scope["calibration"].recommendations[scope["model"].name] in (0.25, 0.5, 0.75)
+    if task == "semantic_segment":
+        semantic = run("semantic_scores", share=False)
+        assert semantic["scores"].cohort_verified
     run("wandb_offline")
     assert scope["run"].config["task"] == task
     from model_usage import check
     check(run, scope, task, figures)
     if family == "yolo" and task == "detect":
+        run("events")
+        run("cache_errors")
         run("predict_files")
         assert scope["predictions"].task == task and len(scope["predictions"]) == len(predictions)
         run("tracking_config")

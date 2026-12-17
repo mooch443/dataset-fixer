@@ -7,18 +7,15 @@ import Figure from '../../../components/Figure.astro';
 import Example from '../../../components/Example.astro';
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-This script creates the [`TrainingConfig`](/api/trainingconfig/) and [`CheckpointConfig`](/api/checkpointconfig/) used in the training examples. You can inspect them without starting a training run.
+## Size the run
+
+Check the training and checkpoint settings before starting a short trial.
 
 <Example name="models/config" />
 
-## Size the run
+The [training configuration](/api/trainingconfig/) runs [one epoch](/api/trainingconfig/#epochs) with [two images per batch](/api/trainingconfig/#batch_size). It starts with [96-pixel inputs](/api/trainingconfig/#resolution). The [training scripts](/training/train/#fit-the-model) adjust this for models that need a different size.
 
-- [`epochs=1`](/api/trainingconfig/#epochs) runs one training epoch to check the setup.
-- [`batch_size=2`](/api/trainingconfig/#batch_size) processes two images at a time.
-- [`resolution=96`](/api/trainingconfig/#resolution) starts with 96-pixel inputs. The [training tabs](/training/train/#fit-the-model) change this for models that need a different input size.
-- [`output_dir="run"`](/api/trainingconfig/#output_dir) saves files in the `run` folder. Choose a fresh folder for each experiment.
-
-The [`CheckpointConfig`](/api/checkpointconfig/) sets [`every_n_epochs=1`](/api/checkpointconfig/#every_n_epochs) so the session can [back up checkpoints](/training/checkpoints/) after each epoch.
+The [output folder](/api/trainingconfig/#output_dir) is `run`. Choose a fresh folder for each experiment. The [`CheckpointConfig`](/api/checkpointconfig/) sets [`every_n_epochs=1`](/api/checkpointconfig/#every_n_epochs) so the session can [back up checkpoints](/training/checkpoints/) after each epoch.
 
 ## Check the effective settings
 

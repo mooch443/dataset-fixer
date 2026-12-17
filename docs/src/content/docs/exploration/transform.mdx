@@ -9,11 +9,11 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 ## Plan a grid
 
-Plan a [grid](/api/dataset/#tile-mode) over the [camera-trap photos](/loading/open/#sample-data). The output says `pending export` because the plan leaves the original photos intact.
+Plan a [grid](/api/dataset/#tile-mode) over the [camera-trap photos](/loading/open/#sample-data).
 
 <Example name="data/tile" live />
 
-[`Dataset.tile`](/api/dataset/#tile) adds a grid of [256-pixel squares](/api/dataset/#tile-tile_size) to the plan. The last entry in [`planned.history`](/api/dataset/#history) shows the tile size and overlap. The [overlap](/api/dataset/#tile-overlap) of `0.25` gives a 64-pixel overlap between regular grid positions. Try `0.5` for 128 pixels. [`negative_tiles="none"`](/api/dataset/#tile-negative_tiles) leaves out empty crops.
+The output says `pending export` because the plan leaves the original photos intact. [`Dataset.tile`](/api/dataset/#tile) adds a grid of [256-pixel squares](/api/dataset/#tile-tile_size) to the plan. The last entry in [`planned.history`](/api/dataset/#history) shows the tile size and overlap. The [overlap](/api/dataset/#tile-overlap) of `0.25` gives a 64-pixel overlap between regular grid positions. Try `0.5` for 128 pixels. [`negative_tiles="none"`](/api/dataset/#tile-negative_tiles) leaves out empty crops.
 
 ## Check the cropped labels
 
@@ -44,10 +44,12 @@ Counting the [exported tiles](/api/datasettrace/#tiles) gives 35 crops for the p
 
 ## Augment the training set
 
-[Keep the original photos](/api/dataset/#augment-include_original) and add [one copy of each](/api/dataset/#augment-copies) to the [training split](/api/dataset/#augment-splits). Each copy flips horizontally and gets a random change in brightness and contrast.
+Check that a horizontal flip moves the bounding box with the animal.
 
 <Example name="data/augment" />
 
-The [exported dataset](/api/dataset/#export) in `augmented` contains 24 photos, eight of each class. Check that the box has moved with the bird.
+[Keep the original photos](/api/dataset/#augment-include_original) and add [one copy of each](/api/dataset/#augment-copies) to the [training split](/api/dataset/#augment-splits). Each copy flips horizontally and gets a random change in brightness and contrast.
+
+The [exported dataset](/api/dataset/#export) in `augmented` contains 24 photos, eight of each class. The figure pairs a photo with its transformed copy.
 
 <Figure name="data/augment" alt="An original bird photo and its flipped copy with matching bounding boxes">In the original, the bird faces right. In the copy labeled `__aug-001`, it faces left and the orange box still encloses its tail.</Figure>

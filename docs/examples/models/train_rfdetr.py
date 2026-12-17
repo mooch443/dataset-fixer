@@ -2,12 +2,19 @@
 options = {
     "model": {"pretrain_weights": None},
     "grad_accum_steps": 1,
-    "trainer_options": {"limit_train_batches": 1, "num_sanity_val_steps": 0},
+    "trainer_options": {
+        "limit_train_batches": 1,
+        "num_sanity_val_steps": 0,
+    },
 }
+
 with df.TrainingSession(checkpointing=checkpointing) as session:
     result = df.train(
-        dataset, type=df.ModelTypes.RFDETR, s="preview" if task == "pose" else "n",
-        config=replace(config, resolution=288, backend_options=options), session=session,
+        dataset,
+        type=df.ModelTypes.RFDETR,
+        s="preview" if task == "pose" else "n",
+        config=replace(config, resolution=288, backend_options=options),
+        session=session,
     )
 
 print(result.bundle.path)

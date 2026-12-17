@@ -8,9 +8,11 @@ import Example from '../../../components/Example.astro';
 
 ## Evaluate a checkpoint
 
-This script trains a detector and calls [`result.evaluate`](/api/trainingresult/#evaluate) with [`samples=2`](/api/trainingresult/#evaluate-samples) for a quick check on two validation images. Identification uses all the protocol’s [validation queries](/api/id/protocol/#queries).
+Check how a trained model scores on held-out images.
 
 <Example name="models/evaluate" />
+
+This script trains a detector and calls [`result.evaluate`](/api/trainingresult/#evaluate) with [`samples=2`](/api/trainingresult/#evaluate-samples) for a quick check on two validation images. Identification uses all the protocol’s [validation queries](/api/id/protocol/#queries).
 
 Read the scores in [`report.ranking`](/api/comparisonresult/#ranking) and open the folder at [`report.location`](/api/comparisonresult/#location). Semantic masks use the same fields on [`SemanticComparisonResult`](/api/semanticcomparisonresult/).
 
@@ -22,13 +24,15 @@ Compare two thresholds on the same validation images. The complete script prepar
 
 [`Model.load_many`](/api/model/#load_many) gives the checkpoint two names. [`models.configure`](/api/modelcollection/#configure) changes the [prediction threshold](/api/model/#prediction_threshold) for `strict` to 0.65. [`models.compare`](/api/modelcollection/#compare) scores both settings on the full [validation split](/api/modelcollection/#compare-split). Compare the `score` column in [`comparison.ranking`](/api/comparisonresult/#ranking). A tie means the higher threshold gave no improvement on these six images, even though each row has its own rank.
 
-For two different checkpoints, [`Model.load_many`](/api/model/#load_many) also accepts named paths and runs. For example, `df.Model.load_many({"baseline": "local.pt", "candidate": "wandb:team/project/run123"})` uses a local file and a W&B run. Replace the [team, project and run ID](/inference/models/#model-sources) with your own.
+For two different checkpoints, [`Model.load_many`](/api/model/#load_many) also accepts named paths and runs. Try naming the entries `baseline` and `candidate`, with `"local.pt"` and `"wandb:team/project/run123"` as their respective values. Replace the [team, project and run ID](/inference/models/#model-sources) with your own.
 
 ## Compare the masks
 
-The complete script trains a semantic segmentation model and assigns two thresholds to the same checkpoint. [`models.visualize`](/api/modelcollection/#visualize) places both predictions beside the labeled foreground in a single frame.
+Look for foreground pixels that disappear at a higher threshold.
 
 <Example name="models/collection_preview" />
+
+The complete script trains a semantic segmentation model and assigns two thresholds to the same checkpoint. [`models.visualize`](/api/modelcollection/#visualize) places both predictions beside the labeled foreground in a single frame.
 
 <Figure name="models/thresholds" alt="Original frame, labeled foreground and predictions at two cutoffs">Compare each predicted outline with the ground truth (GT). Dice and IoU measure overlap. Zero means the prediction and the label share no foreground pixels.</Figure>
 

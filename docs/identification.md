@@ -6,22 +6,40 @@ One encoder and one enrollment gallery handle both closed and open queries. Trai
 
 ## Input and clip/tracklet policies
 
+Choose one input format and keep the frames from each clip together when splitting the dataset.
+
 ```python
 import dataset_fixer as df
 from dataset_fixer import id
 
 # Choose one source:
-data = df.Dataset.open('/data/animals', format='identity_folders',
-    layout='{split}/{identity_id}/{clip_id}/{image}')
+data = df.Dataset.open(
+    '/data/animals',
+    format='identity_folders',
+    layout='{split}/{identity_id}/{clip_id}/{image}',
+)
 data = df.Dataset.open('/data/samples.jsonl', format='identity_manifest')
-data = df.Dataset.open('/data/tracklet_npzs', format='trex_npz',
-    identities='/data/global_id_summary.xlsx')
+data = df.Dataset.open(
+    '/data/tracklet_npzs',
+    format='trex_npz',
+    identities='/data/global_id_summary.xlsx',
+)
 
 # Immutable metadata views; pixels stay at their original locations.
 data = data.filter(gt_annotated=True, identity_ids=['wolf-1', 'wolf-2'])
-data = data.split({'train': .7, 'val': .15, 'test': .15}, group_by='clip_id',
-                  classes_must_appear_in=('train',))
-data = data.holdout(clip_id='observation-17', identity_ids=['wolf-2'], to_split='test')
+data = data.split(
+    {
+        'train': 0.7,
+        'val': 0.15,
+        'test': 0.15,
+    },
+    group_by='clip_id',
+    classes_must_appear_in=('train',),
+)
+
+data = data.holdout(
+    clip_id='observation-17', identity_ids=['wolf-2'], to_split='test'
+)
 data = data.with_sampling(
     balance_by=('identity_id', 'clip_id', 'tracklet_id'),
     samples_per_epoch=50_000,
@@ -39,10 +57,18 @@ To test uneven clip/tracklet diversity, restrict selected individuals with a
 metadata-only view:
 
 ```python
-limited = data.limit_coverage({
-    "wolf-1": {"clips": 1, "tracklets_per_clip": 1},
-    "wolf-2": {"clips": 2},
-}, split="train", seed=42)
+limited = data.limit_coverage(
+    {
+        "wolf-1": {
+            "clips": 1,
+            "tracklets_per_clip": 1,
+        },
+        "wolf-2": {"clips": 2},
+    },
+    split="train",
+    seed=42,
+)
+
 display(id.stats(limited, by=("identity_id", "split")))
 ```
 
@@ -113,7 +139,8 @@ The size saving compared with PNG depends on the images:
 
 ```python
 portable = data.export(
-    destination='/data/portable-identities', format='identity_manifest',
+    destination='/data/portable-identities',
+    format='identity_manifest',
     copy_images=True,  # JPEG XL; use image_format='png' for PNG instead.
 )
 ```
@@ -149,28 +176,40 @@ Metadata and sampler weights scale with observation count. Pixels are decoded on
 
 ## Crops, augmentations and training
 
+Train an encoder on cropped images and evaluate it on the held-out split.
+
 ```python
 import albumentations as A
 
 # Explicitly interpret annotation classes as individual labels, or use
 # identity='identity_id' / a callable (sample, annotation) -> identity label.
-crops = id.from_dataset(detection_dataset, identity='class', context_fraction=.1)
+crops = id.from_dataset(detection_dataset, identity='class', context_fraction=0.1)
 
 # A body-part crop runs on the original, orientation-normalized pixels.
 augmentations = [
     A.Crop(x_min=0, y_min=0, x_max=128, y_max=80),
-    A.ColorJitter(p=.3),
+    A.ColorJitter(p=0.3),
 ]
 
 with df.TrainingSession(wandb=df.WandbConfig(project='wolf-id')) as session:
     result = id.train(
-        data, backbone='resnet18', augmentations=augmentations,
+        data,
+        backbone='resnet18',
+        augmentations=augmentations,
         config=df.TrainingConfig(
-            resolution=128, epochs=30, batch_size=64, workers=4,
+            resolution=128,
+            epochs=30,
+            batch_size=64,
+            workers=4,
             augmentation_samples=12,
-            backend_options={'embedding_dim': 256, 'loss': 'subcenter_arcface'},
-        ), session=session,
+            backend_options={
+                'embedding_dim': 256,
+                'loss': 'subcenter_arcface',
+            },
+        ),
+        session=session,
     )
+
     report = result.evaluate(split='test')
 ```
 
@@ -224,6 +263,7 @@ On an NVIDIA L4, enable native Lightning mixed precision and PyTorch's faster fl
 
 ```python
 import torch
+
 if DEVICE.startswith("cuda"):
     torch.set_float32_matmul_precision("high")
 
@@ -258,16 +298,26 @@ from lightning.pytorch.profilers import PyTorchProfiler
 import torch
 
 profiler = PyTorchProfiler(
-    dirpath='/tmp/id-profile', filename='input', record_module_names=False,
+    dirpath='/tmp/id-profile',
+    filename='input',
+    record_module_names=False,
     schedule=torch.profiler.schedule(wait=1, warmup=1, active=4, repeat=1),
-    record_shapes=False, profile_memory=False, with_stack=False,
-    acc_events=True, row_limit=40, sort_by_key='cpu_time_total',
+    record_shapes=False,
+    profile_memory=False,
+    with_stack=False,
+    acc_events=True,
+    row_limit=40,
+    sort_by_key='cpu_time_total',
 )
 # Merge into config.backend_options['trainer'] for a disposable, one-epoch run:
 trainer_options = {
-    'profiler': profiler, 'limit_train_batches': 12, 'limit_val_batches': 1,
-    'num_sanity_val_steps': 0, 'enable_model_summary': False,
+    'profiler': profiler,
+    'limit_train_batches': 12,
+    'limit_val_batches': 1,
+    'num_sanity_val_steps': 0,
+    'enable_model_summary': False,
 }
+
 # Use a fresh output directory, augmentation_samples=0, embedding_samples=0,
 # and wandb=False for the profiling run. Keep its model separate from real runs.
 # After fitting: print(profiler.summary()); Chrome trace JSONs are in dirpath.
@@ -293,9 +343,17 @@ before a custom body-part crop must be an explicit pipeline choice.
 ```python
 custom = MyEncoder()  # forward(images) returns an N × D feature tensor
 id.register_backbone(
-    'my-encoder', factory=MyEncoder, model=custom, feature_dim=512,
-    preprocessing={'resolution': 128, 'mean': [.5]*3, 'std': [.5]*3},
+    'my-encoder',
+    factory=MyEncoder,
+    model=custom,
+    feature_dim=512,
+    preprocessing={
+        'resolution': 128,
+        'mean': [0.5] * 3,
+        'std': [0.5] * 3,
+    },
 )
+
 result = id.train(data, backbone=custom, config=df.TrainingConfig(epochs=20))
 # backbone='my-encoder' reconstructs a fresh instance using the same factory.
 ```
@@ -326,13 +384,18 @@ through the native controls before training:
 import rich
 from lightning.pytorch.callbacks import RichProgressBar
 
-console = {'force_jupyter': False, 'force_terminal': True}
+console = {
+    'force_jupyter': False,
+    'force_terminal': True,
+}
+
 rich.reconfigure(**console)  # also applies to the startup Rich model summary
 # Include this in config.backend_options['trainer']:
 trainer_options = {
     'callbacks': [RichProgressBar(console_kwargs=console, leave=True)],
     'enable_progress_bar': True,
 }
+
 # W&B needs no custom console setting:
 wandb_config = df.WandbConfig(project='wolf-id')
 ```
@@ -353,9 +416,15 @@ gallery = model.enroll(reference_crops, samples_per_identity=20)
 gallery.save('gallery.npz')
 closed = model.predict(query_crops, gallery=gallery)  # mode='closed'
 
-rejection = model.calibrate(validation_queries, gallery=gallery,
-    unknown_identities=validation_unknown_ids, target_fpir=.01)
-opened = model.predict(query_crops, gallery=gallery, mode='open', rejection=rejection)
+rejection = model.calibrate(
+    validation_queries,
+    gallery=gallery,
+    unknown_identities=validation_unknown_ids,
+    target_fpir=0.01,
+)
+opened = model.predict(
+    query_crops, gallery=gallery, mode='open', rejection=rejection
+)
 ```
 
 Enrollment selects references across clips/tracklets. New individuals can be added by enrolling a new reference dataset without retraining the encoder. Maximum cosine similarity over each identity's references determines its score. Scores are not probabilities. `model.embed(...)` returns the same `PredictionResult`, with `record.embedding`; identified records additionally expose `identity_id`, `similarity` and `rejected`. `predict(..., track_by='tracklet_id')` optionally averages features within supplied tracking groups. Ground-truth global identity labels cannot be used to form prediction groups.
@@ -387,8 +456,9 @@ gallery.visualize(samples=12, columns=4)
 
 # Available when result.calibrate(...) ran before final publication.
 if model.rejection is not None:
-    opened = model.predict(query_crops, gallery=gallery,
-                           mode="open", rejection=model.rejection)
+    opened = model.predict(
+        query_crops, gallery=gallery, mode="open", rejection=model.rejection
+    )
 ```
 
 Loading uses saved embeddings and bundled images, without re-enrollment or access
@@ -418,8 +488,12 @@ report = result.evaluate(split="val")  # Uses the protocol's enrollment policy.
 gallery = result.model.enroll(protocol)
 
 # Also works with a loaded model and an independent labeled reference dataset:
-gallery = model.enroll(reference_crops, samples_per_identity=20,
-                       selection="medoids", candidates_per_identity=256)
+gallery = model.enroll(
+    reference_crops,
+    samples_per_identity=20,
+    selection="medoids",
+    candidates_per_identity=256,
+)
 display(gallery.summary)
 gallery.visualize(samples=12, columns=3)
 ```
@@ -457,17 +531,26 @@ identity scoring. No top-k voting, prototypes, or reranking are enabled.
 
 ## Evaluation roles
 
+Reserve separate identities for validation and testing to measure how the model handles unfamiliar animals.
+
 ```python
 protocol = id.Protocol(
     data,
-    unknown_identities={'val': validation_unknown_ids, 'test': test_unknown_ids},
-    novel_identities={'val': validation_new_ids, 'test': test_new_ids},
+    unknown_identities={
+        'val': validation_unknown_ids,
+        'test': test_unknown_ids,
+    },
+    novel_identities={
+        'val': validation_new_ids,
+        'test': test_new_ids,
+    },
     gallery_samples=20,
 )
+
 # id.Protocol.open_set(...) is an equivalent convenience constructor.
 with df.TrainingSession(wandb=df.WandbConfig(project='wolf-id')) as session:
     result = id.train(protocol, session=session)
-    rejection = result.calibrate(target_fpir=.01)
+    rejection = result.calibrate(target_fpir=0.01)
     report = result.evaluate(split='test', rejection=rejection)
 ```
 
@@ -478,15 +561,24 @@ data by tracklet instead of clip. Complete tracklets stay together, while
 different tracklets from a clip may appear in different splits:
 
 ```python
-train_data = labeled.filter(identity_ids=keep_ids).split(
-    {"train": .7, "val": .15, "test": .15},
-    group_by="tracklet_id",
-    classes_must_appear_in=("train", "val", "test"),
-    seed=7,
-).with_sampling(
-    balance_by=("identity_id", "tracklet_id"),
-    samples_per_epoch=SAMPLES_PER_EPOCH,
+train_data = (
+    labeled.filter(identity_ids=keep_ids)
+    .split(
+        {
+            "train": 0.7,
+            "val": 0.15,
+            "test": 0.15,
+        },
+        group_by="tracklet_id",
+        classes_must_appear_in=("train", "val", "test"),
+        seed=7,
+    )
+    .with_sampling(
+        balance_by=("identity_id", "tracklet_id"),
+        samples_per_epoch=SAMPLES_PER_EPOCH,
+    )
 )
+
 protocol = id.Protocol(train_data, gallery_samples=20)
 ```
 
@@ -562,7 +654,7 @@ enter the bundle. Chart failures disable only the coverage image; counts and
 training continue. Coverage metadata stays on the CPU and requires no per-batch
 GPU synchronization. Disabling embedding plots does not disable these counters.
 
-Every epoch renders a scikit-learn t-SNE projection of a fixed, balanced cohort of up to 512 training/validation crops, using the **current** encoder and deterministic preprocessing. Selection and monitoring preserve training RNGs and model mode. Identity colors and cohort membership remain fixed; refitted 2D coordinates are not a longitudinal distance metric. Set `backend_options={"embedding_samples": 512, "embedding_method": "tsne"}` (`"pca"` is also supported; samples `0` disables it).
+Every epoch renders a scikit-learn t-SNE projection of a fixed, balanced cohort of up to 512 training/validation crops, using the **current** encoder and deterministic preprocessing. Selection and monitoring preserve training RNGs and model mode. Identity colors and cohort membership remain fixed; refitted 2D coordinates are not a longitudinal distance metric. In `backend_options`, set `embedding_samples` to `512` and `embedding_method` to `"tsne"` or `"pca"`. Set `embedding_samples` to `0` to disable the projection.
 
 `embedding_samples` is the total plot budget, independent of training batch size
 and `validation_samples`. Half is allocated to train and half to validation
@@ -601,8 +693,15 @@ display(id.stats(data, by=("identity_id", "clip_id")))
 display(id.stats(data, by="clip_id"))
 data.report()  # canonical report API, metadata only
 
-id.visualize_attention(model, queries, gallery=gallery,
-                       contrast=True, samples=12, columns=4, destination="attention.png")
+id.visualize_attention(
+    model,
+    queries,
+    gallery=gallery,
+    contrast=True,
+    samples=12,
+    columns=4,
+    destination="attention.png",
+)
 ```
 
 The attention visualizer calls [Captum Occlusion](https://captum.ai/api/occlusion.html) directly. It explains maximum cosine similarity to the selected identity; by default, it subtracts the maximum over all competing identities. Each occluded patch uses the preprocessing channel mean. Red supports the target score/margin and blue opposes it. Each sample has one overlay card; `columns` controls the grid width (default 2). By default, all cards share one symmetric effect scale, so equally strong colors represent equally strong effects within the grid. Pass `color_scale="per_image"` to reveal weak patterns independently. Each card shows `Max |Δ|`, the actual maximum absolute effect before display scaling. An entirely zero map remains transparent. Equal colors under per-image scaling do not imply equal effect magnitudes.
@@ -654,7 +753,9 @@ effects = id.explain_markings(
     columns=4,
     destination="markings.png",
 )
-display(effects[["patch", "identity_id", "clip_id", "role", "effect", "control_effect"]])
+display(
+    effects[["patch", "identity_id", "clip_id", "role", "effect", "control_effect"]]
+)
 display(effects.attrs["clip_summary"])
 ```
 
@@ -735,9 +836,12 @@ that were lost during resizing.
 ID training automatically generates the mean-reference and reference-difference attention figures from the selected best checkpoint, displays them locally, includes their PNG/NPZ/JSON files in the final bundle and backup, and logs the two images to `inspection/reference_attention` and `inspection/reference_contrast` in the session-owned W&B run. This adds no scalar training metrics. The default averages up to four references per identity with per-image display scaling. Customize it without changing enrollment:
 
 ```python
-backend_options={
+backend_options = {
     # Other training settings...
-    "reference_attention": {"samples_per_identity": 2, "color_scale": "shared"},
+    "reference_attention": {
+        "samples_per_identity": 2,
+        "color_scale": "shared",
+    },
 }
 ```
 

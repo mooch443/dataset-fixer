@@ -1,6 +1,6 @@
 """Verify generated import paths and member signatures against the installed Python dependencies."""
 
-import ast
+import dataclasses
 from enum import Enum
 from importlib import import_module
 import inspect
@@ -8,7 +8,7 @@ import json
 import re
 import sys
 
-from generate_api import PACKAGE, ROOT, SRC, inventory, reference_path
+from generate_api import PACKAGE, ROOT, SRC, inventory, is_package_metadata, reference_path
 from usage import USAGE
 
 
@@ -18,24 +18,44 @@ def exported(key):
 
 
 def check_signature(key, obj, page):
+    """Match the one visible parameter table to the installed callable."""
     name = key.split(".")[-1]
-    if inspect.isroutine(obj) and (key not in USAGE or f'apiKey="{key}"' not in page):
-        raise ValueError(f"Missing usage example for {key}")
-    match = re.search(r'```python wrap title="Signature"\n(?:\w+\.)?' + name + r"(\(.*?\).*?)\n```", page, re.S)
-    if not match:
-        raise ValueError(f"Missing signature for {key}")
-    # Parse the displayed signature independently of the generator's parameter formatter.
-    args = ast.parse("def f" + match[1] + ": pass").body[0].args
-    displayed = [*args.posonlyargs, *args.args, args.vararg, *args.kwonlyargs, args.kwarg]
-    names = [arg.arg for arg in displayed if arg and not arg.arg.startswith("_")]
+    prefix = ""
+    if inspect.isroutine(obj):
+        if key not in USAGE:
+            raise ValueError(f"Missing usage example for {key}")
+        source = USAGE[key][1]
+        if f'<Example name="{source}"' not in page:
+            raise ValueError(f"Missing usage example for {key}")
+        if f"### {name}\n" in page:
+            prefix = name + "-"
+    elif not dataclasses.is_dataclass(obj):
+        prefix = "init-"
+
     params = inspect.signature(obj).parameters
     expected = [n for n in params if n not in {"self", "cls"} and not n.startswith("_")]
-    keywords = [p.name for p in params.values() if p.kind is p.KEYWORD_ONLY and p.name in expected]
-    if names != expected or [n.arg for n in args.kwonlyargs if n.arg in names] != keywords:
-        raise ValueError(f"Signature drift for {key}. Expected {inspect.signature(obj)}, found {match[1]}")
+    fields = {f.name for f in dataclasses.fields(obj) if not f.init} if dataclasses.is_dataclass(obj) else set()
+    rows = re.findall(r'^\| <span id="' + re.escape(prefix) + r'(\w+)">(.*)$', page, re.MULTILINE)
+    displayed = []
+    for arg, label in rows:
+        if arg.startswith("_") or arg in fields or (not prefix and arg not in expected):
+            continue
+        displayed.append(arg)
+        if arg not in params:
+            raise ValueError(f"Unknown parameter {key}.{arg}")
+        param = params[arg]
+        info = label.partition('<span class="parameter-info">')[2]
+        if (param.kind == param.KEYWORD_ONLY) != ("keyword only" in info):
+            raise ValueError(f"Incorrect keyword-only marker for {key}.{arg}")
+        if (param.default is not param.empty) != ("Default `" in info):
+            raise ValueError(f"Incorrect default marker for {key}.{arg}")
+    if sorted(displayed) != sorted(expected):
+        raise ValueError(f"Signature drift for {key}. Expected {expected}, found {displayed}")
 
 
 def check_class(key, obj, page):
+    if "<Example " not in page:
+        raise ValueError(f"Missing class example for {key}")
     if issubclass(obj, Enum):
         for name in obj.__members__:
             if f'id="{name.lower()}"' not in page:
@@ -49,10 +69,13 @@ def check_class(key, obj, page):
         if name.startswith("_") or not (inspect.isfunction(value) or isinstance(value, (property, staticmethod, classmethod))):
             continue
         member = f"{key}.{name}"
+        if isinstance(value, property):
+            if f'id="{name}"' not in page:
+                raise ValueError(f"Missing property {member}")
+            continue
         if f"\n### {name}\n" not in page:
             raise ValueError(f"Missing member {member}")
-        if not isinstance(value, property):
-            check_signature(member, getattr(obj, name), page)
+        check_signature(member, getattr(obj, name), page)
 
 
 def main():
@@ -66,12 +89,18 @@ def main():
     for path in (SRC / PACKAGE).rglob("__init__.py"):
         namespace = ".".join(path.parent.relative_to(SRC).parts)
         for name in import_module(namespace).__all__:
-            expected.add(f"{namespace}.{name}".removeprefix(PACKAGE + "."))
+            if not is_package_metadata(name):
+                expected.add(f"{namespace}.{name}".removeprefix(PACKAGE + "."))
 
     previews = json.loads((ROOT / ".generated/tooltips.json").read_text())
     checked = set()
     for key, entry in inventory().items():
         page = reference_path(entry.slug).read_text(encoding="utf-8")
+        examples = re.findall(r'<Example name="([^"]+)"', page)
+        if len(set(examples)) != len(examples):
+            raise ValueError(f"Repeated example on {key}")
+        if 'title="Signature"' in page:
+            raise ValueError(f"Keep the signature in the parameter table for {key}")
         # Check the emitted links independently of how Python parameters are grouped.
         anchors = re.findall(r'<span id="([^"]+)">|^### (\w+)$', page, re.MULTILINE)
         for fragment in ["", *("#" + (field or method) for field, method in anchors)]:

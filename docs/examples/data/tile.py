@@ -2,7 +2,10 @@ from dataset_fixer import Dataset
 
 dataset = Dataset.open("animals")
 planned = dataset.tile(
-    mode="grid", tile_size=256, overlap=0.25, negative_tiles="none",
+    mode="grid",
+    tile_size=256,
+    overlap=0.25,
+    negative_tiles="none",
 )
 
 step = planned.history[-1]

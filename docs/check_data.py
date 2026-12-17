@@ -90,9 +90,10 @@ def run(name):
     print(f"Running {source.name}", flush=True)
     output = StringIO()
     with redirect_stdout(StringIO()) as logs:
-        # Keep printed results separate from progress logs. The audit example
-        # uses pprint and dry-run export writes its plan directly to stdout.
-        direct = {} if name in {"duplicates", "dry_run"} else {"print": partial(print, file=output)}
+        # Keep printed results separate from progress logs. Capture stdout for
+        # pprint and dry-run export so mixed print calls retain their order.
+        capture_stdout = name == "dry_run" or "import pprint" in source.read_text()
+        direct = {} if capture_stdout else {"print": partial(print, file=output)}
         scope = run_path(str(source), init_globals=direct)
     if not direct:
         output = logs
@@ -251,6 +252,9 @@ def check(publish):
     check_shared("detect", publish)
     data_usage.check_trace(run)
     data_usage.check_shared(run, "detect")
+    assert run("api_invalid")["issue"].value == 99
+    repaired = run("api_repair")["repaired"]
+    assert repaired.validation_audit["status"] == "passed_with_fixes"
     run("tiles")
     from dataset_fixer import Dataset
     for task in ("detect", "segment", "pose", "polo"):

@@ -29,9 +29,11 @@ Try changing the [weights](/api/dataset/#split-ratios) to `0.8` and `0.2`. Six p
     Each photo contains one animal, so [`target=3`](/api/dataset/#rebalance_classes-target) leaves nine photos in the [training plan](/api/dataset/#rebalance_classes).
   </TabItem>
   <TabItem label="Identification">
-    Generate [three clips](/api/synthetic/generate/#clips) and [crop each animal](/api/synthetic/identity/) from each frame. Use [`group_by="clip_id"`](/api/dataset/#split-group_by) to keep adjacent frames together. Two clips go to training and one to validation.
+    Balance the training samples while keeping entire clips together.
 
     <Example name="data/sampling" />
+
+    Generate [three clips](/api/synthetic/generate/#clips) and [crop each animal](/api/synthetic/identity/) from each frame. Use [`group_by="clip_id"`](/api/dataset/#split-group_by) to keep adjacent frames together. Two clips go to training and one to validation.
 
     [`with_sampling`](/api/dataset/#with_sampling) asks for [128 observations per epoch](/api/dataset/#with_sampling-samples_per_epoch). The [`id.stats`](/api/id/stats/) table still shows eight training crops and four validation crops per animal. Training draws repeatedly from those 24 training crops.
   </TabItem>

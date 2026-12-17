@@ -15,7 +15,7 @@ from check_models import TASKS
 from generate_api import CONTENT, GUIDES, SRC
 from scripts.check_links import Page
 from previews import assemble
-from usage import PLOTS, RECIPES, USAGE, backend
+from usage import PLOTS, RECIPES, RESULT_EXAMPLES, USAGE, backend
 
 DOCS = Path(__file__).resolve().parent
 EXAMPLES = DOCS / "examples"
@@ -38,7 +38,16 @@ def check_matrix():
 
 def check_pages():
     files = {path.relative_to(EXAMPLES).with_suffix("").as_posix() for path in EXAMPLES.rglob("*.py")}
+    for name in sorted(files):
+        path = EXAMPLES / (name + ".py")
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Dict) and len(node.keys) > 1:
+                entries = [key or value for key, value in zip(node.keys, node.values)]
+                lines = [node.lineno, *(entry.lineno for entry in entries), node.end_lineno]
+                if len(set(lines)) != len(lines):
+                    raise ValueError(f"{path}:{node.lineno}: put each dictionary entry on its own line")
     used = {part for _, source, setup in USAGE.values() for part in (*setup, source)}
+    used.update(name for _, name in RESULT_EXAMPLES.values())
     for path in CONTENT.rglob("*.mdx"):
         if path.is_relative_to(CONTENT / "api"):
             continue
@@ -99,6 +108,14 @@ def check_runs(runs):
     required = {path.stem for path in (EXAMPLES / "models").glob("*.py")}
     if executed != required:
         raise ValueError(f"Model execution inventory mismatch: {sorted(required ^ executed)}")
+    for (family, task), steps in runs.items():
+        # POLO uses the native fork directly, without a TrainingResult.
+        if task != "polo":
+            expected = {"fine_tune"}
+            if family in {"yolo", "rfdetr"}:
+                expected.add("fine_tune_files")
+            if missing := expected.difference(steps):
+                raise ValueError(f"Missing fine-tuning examples for {family}/{task}: {sorted(missing)}")
     for source, (task, setup) in RECIPES.items():
         if not source.startswith("models/"):
             continue

@@ -1,13 +1,13 @@
 ---
 title: "Training a model"
-description: "Run a short CPU training session using synthetic data and native trainers."
+description: "Train from scratch, fine-tune a saved model or continue an interrupted run."
 ---
 
 import Example from '../../../components/Example.astro';
 import Install from '../../../components/Install.astro';
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-Train a model from scratch on four short clips. Choose a model under [Fit the model](#fit-the-model) and select **Copy complete script**. Each script creates its own dataset, configures the run and trains for one epoch. Expect poor predictions at this stage.
+Already have a checkpoint? [Fine-tune an existing model](#fine-tune-an-existing-model) or [continue an interrupted run](#weights-or-resume). To start from scratch, choose a model under [Fit the model](#fit-the-model) and select **Copy complete script**. Each script creates four short clips and trains for one epoch on the CPU. Expect poor predictions at this stage.
 
 ## Install the backend
 
@@ -36,7 +36,15 @@ Train a model from scratch on four short clips. Choose a model under [Fit the mo
 
 ## Prepare a dataset
 
-The preparation example uses `task = "detect"`. Each training script already selects a supported task. To switch tasks, edit the `task` line in the script you plan to run.
+Create labeled clips that you can use to try a training run without your own data.
+
+<Example name="models/data" />
+
+[`synthetic.generate`](/api/synthetic/generate/) makes [four clips](/api/synthetic/generate/#clips) of [three frames each](/api/synthetic/generate/#frames_per_clip). The equal [split ratios](/api/dataset/#split-ratios) reserve two clips for validation. [`group_by`](/api/dataset/#split-group_by) keeps each clip intact.
+
+For segmentation, [`allow_lossy=True`](/api/dataset/#export-allow_lossy) lets the exporter simplify the outlines to fit YOLO polygons. To preserve holes in the masks, see the [direct semantic mask export](/exploration/export/#write-a-dataset-locally).
+
+The preparation example uses `task = "detect"`. To switch tasks, edit the `task` line in the training script you plan to run.
 
 | Task | Model family |
 | --- | --- |
@@ -46,12 +54,6 @@ The preparation example uses `task = "detect"`. Each training script already sel
 | Pose (`pose`) | YOLO, RF-DETR |
 | POLO (`polo`) | [YOLO with the POLO fork](#point-localization) |
 | Identification (`id`) | Identification |
-
-<Example name="models/data" />
-
-[`synthetic.generate`](/api/synthetic/generate/) makes [four clips](/api/synthetic/generate/#clips) of [three frames each](/api/synthetic/generate/#frames_per_clip). The equal [split ratios](/api/dataset/#split-ratios) reserve two clips for validation. [`group_by`](/api/dataset/#split-group_by) keeps each clip intact.
-
-For segmentation, [`allow_lossy=True`](/api/dataset/#export-allow_lossy) lets the exporter simplify the outlines to fit YOLO polygons. To preserve holes in the masks, see the [direct semantic mask export](/exploration/export/#write-a-dataset-locally).
 
 ## Configure the run
 
@@ -65,33 +67,73 @@ The [`TrainingConfig`](/api/trainingconfig/) starts with [one epoch](/api/traini
 
 <Tabs syncKey="model">
   <TabItem label="YOLO">
-    The default task is detection. The suffix selects the YOLO architecture for the task. The script saves the initial [weights](/api/train/#weights) to `initial.pt` so [`train`](/api/train/) can start locally.
+    Train a YOLO model from locally initialized weights.
 
     <Example name="models/train_yolo" />
+
+    The default task is detection. The suffix selects the YOLO architecture for the task. The script saves the initial [weights](/api/train/#weights) to `initial.pt` so [`train`](/api/train/) can start locally.
   </TabItem>
   <TabItem label="RF-DETR">
-    The [variant](/api/train/#s) is `"preview"` for pose and `"n"` for detection and instance segmentation. All three use a [resolution of 288](/api/trainingconfig/#resolution).
+    Try a short RF-DETR run to check the selected architecture.
 
     <Example name="models/train_rfdetr" />
+
+    The [variant](/api/train/#s) is `"preview"` for pose and `"n"` for detection and instance segmentation. All three use a [resolution of 288](/api/trainingconfig/#resolution).
   </TabItem>
   <TabItem label="nnU-Net">
-    The script sets `task = "semantic_segment"` and exports foreground masks. The [backend options](/api/trainingconfig/#backend_options) limit training and validation to one batch each.
+    Train nnU-Net on foreground masks from the generated scenes.
 
     <Example name="models/train_nnunet" />
+
+    The script sets `task = "semantic_segment"` and exports foreground masks. The [backend options](/api/trainingconfig/#backend_options) limit training and validation to one batch each.
   </TabItem>
   <TabItem label="Identification">
-    With `task = "id"`, the script crops individual animals. [`id.Protocol`](/api/id/protocol/) selects [up to two reference images](/api/id/protocol/#gallery_samples) per animal for enrollment. [`id.train`](/api/id/train/) starts the encoder with random weights.
+    Train an encoder to tell the animals apart from their cropped images.
 
     <Example name="models/train_id" />
+
+    With `task = "id"`, the script crops individual animals. [`id.Protocol`](/api/id/protocol/) selects [up to two reference images](/api/id/protocol/#gallery_samples) per animal for enrollment. [`id.train`](/api/id/train/) starts the encoder with random weights.
   </TabItem>
 </Tabs>
 
 Each run prints the [path](/api/bundle/bundle/#path) of its [model ZIP](/inference/models/#open-a-saved-bundle). Inspect the [`TrainingResult`](/inference/models/#use-a-training-result) to find the best weights and the latest checkpoint. To keep copies with your experiment, configure [W&B or Drive backups](/integrations/wandb/).
 
-To start [`train`](/api/train/) from saved [`weights`](/api/train/#weights), use `"local.pt"`, `"animals-model.zip"`, `"gdrive:models/local.pt"` or `"wandb:team/project/run123"`. See [model sources](/inference/models/#model-sources) for the Drive root and run ID.
+## Fine-tune an existing model
+
+Suppose you labeled more clips of the same animals. Pass the original model to [`df.train()`](/api/train/#weights) as `weights`. The [`TrainingSession`](/api/trainingsession/) manages the new run and saves its results.
+
+For a YOLO or RF-DETR model, put the updated training and validation splits in `dataset/` and the [saved model bundle](/inference/models/#open-a-saved-bundle) in `animals-model.zip`. Use **Copy code** with your files, or **Copy sample script** to create both from scratch with a small YOLO detector.
+
+<Example name="models/fine_tune_files" />
+
+- [`Dataset.open`](/api/dataset/#open) reads the new labels. Keep the task, class IDs, class names and any keypoint definitions compatible with the original model.
+- The bundle identifies the [model family](/api/train/#type). The first line prints the [selected checkpoint](/api/trainingresult/#best_weights). The second gives the new [bundle path](/api/bundle/bundle/#path) under `adapted/`. Pick a fresh [output directory](/api/trainingconfig/#output_dir) for each run.
+
+You can change just the [`weights`](/api/train/#weights) argument to use a local checkpoint (`"best.pt"`), a [mounted Drive file](/integrations/wandb/#google-drive-backups) (`"gdrive:models/animals-model.zip"`) or a [W&B run](/integrations/wandb/#load-a-run) (`"wandb:team/project/run123"`).
+
+### Reuse a TrainingResult
+
+If you still have the [`TrainingResult`](/api/trainingresult/) from a previous call, use its [`bundle`](/api/trainingresult/#bundle) and pass [`result.bundle.path`](/api/bundle/bundle/#path) directly. **Copy complete script** runs both training sessions in a new folder.
+
+<Example name="models/fine_tune" />
+
+The two paths show where each session saved its model. This example reuses [`result.dataset`](/api/trainingresult/#dataset) and copies [`result.config`](/api/trainingresult/#config) for one new epoch. To train on your additional clips, pass [`df.Dataset.open("dataset")`](/api/dataset/#open) instead of `result.dataset`. The RF-DETR example disables pretrained weights for its first run, so the second run removes that setting before loading the bundle.
+
+### Weights or resume?
+
+Pass exactly one of these arguments to [`df.train()`](/api/train/) when starting from a checkpoint. Suppose the last checkpoint was saved after 12 epochs and you set [`epochs=20`](/api/trainingconfig/#epochs).
+
+| Argument | What happens next |
+| --- | --- |
+| [`weights`](/api/train/#weights) | Fine-tune the best model in the bundle with a fresh optimizer for **20 new epochs**. |
+| [`resume`](/api/train/#resume) | Restore the last saved model and optimizer and train the **8 remaining epochs**. |
+
+For [recovery](/training/checkpoints/#recover-after-a-failure), replace `weights=base` with [`resume=result.resumable_checkpoint`](/api/trainingresult/#resumable_checkpoint) and set the total epoch count in `tuning`. You can also use `resume=base` if the bundle includes the full checkpoint. A best-only bundle lacks the optimizer state. Keep the original data and resolution and choose a new output directory.
 
 ## Point localization
 
-For `task="polo"`, use the [POLO fork](https://github.com/gigumay/POLO/tree/b2f995e1d15edcf30b546fd45e8d25d159d633e2) in a separate environment. Its trainer reads the class radii from [`dataset.data_yaml`](/api/dataset/#data_yaml). The example loads the best checkpoint as a [`Model`](/api/model/) and [predicts](/api/model/#predict) on the validation split.
+For `task="polo"`, use the [POLO fork](https://github.com/gigumay/POLO/tree/b2f995e1d15edcf30b546fd45e8d25d159d633e2) in a separate environment.
 
 <Example name="models/train_polo" />
+
+The trainer reads each class radius from [`dataset.data_yaml`](/api/dataset/#data_yaml). The example loads the best checkpoint as a [`Model`](/api/model/) and [predicts](/api/model/#predict) on the validation split. The output shows the number of frames and the task.

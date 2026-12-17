@@ -26,7 +26,7 @@ REPOSITORY = "https://github.com/mooch443/dataset-fixer"
 
 # A symbol belongs to exactly one guide. Aliases share a reference page.
 GUIDES = {
-    "loading/open": ("Open a dataset", "Dataset public_examples.download_sawit_examples __version__"),
+    "loading/open": ("Open a dataset", "Dataset public_examples.download_sawit_examples"),
     "loading/validation": ("Validate annotations", "DatasetValidationError PolygonRepairConfig"),
     "loading/formats": ("Formats and tasks", "Task"),
     "loading/synthetic": ("Synthetic scenes", "synthetic.generate synthetic.identity"),
@@ -81,7 +81,6 @@ SECTIONS = {
 
 # These public properties and helpers have no standalone docstring in the package.
 DESCRIPTIONS = {
-    "__version__": "Version string for this installation, derived from the Git revision at build time.",
     "training.TrainingCallback": "A callable that accepts one `TrainingEvent` and returns `None`.",
     "ModelTypes": "Model families accepted by the `type` argument of `train()`.",
     "TrainingResult.model": "Load and reuse the model for the best checkpoint. Raises `RuntimeError` if no best weights exist.",
@@ -155,6 +154,9 @@ NOTES = {
 }
 
 
+API_GROUPS = {ast.ClassDef: "Classes", ast.FunctionDef: "Functions", ast.Assign: "Type aliases"}
+
+
 @dataclass
 class Entry:
     key: str
@@ -181,8 +183,6 @@ def resolve(namespace, name):
             return path, node
         if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == name:
             return path, node
-        if name == "__version__" and isinstance(node, ast.Try):
-            return path, node.body[0]  # setuptools-scm generates the actual value at build time.
         if isinstance(node, ast.ImportFrom):
             for item in node.names:
                 if (item.asname or item.name) == name:
@@ -192,6 +192,10 @@ def resolve(namespace, name):
     raise ValueError(f"Unresolved public export {namespace}.{name}")
 
 
+def is_package_metadata(name):
+    return name.startswith("__") and name.endswith("__")
+
+
 def inventory():
     entries = {}
     for path in sorted((SRC / PACKAGE).rglob("__init__.py")):
@@ -199,6 +203,8 @@ def inventory():
         for node in module(namespace)[1]:
             if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "__all__":
                 for name in ast.literal_eval(node.value):
+                    if is_package_metadata(name):
+                        continue
                     source, definition = resolve(namespace, name)
                     key = f"{namespace}.{name}".removeprefix(PACKAGE + ".")
                     if definition in entries:
@@ -315,13 +321,10 @@ def parameter(arg, hint, default):
     return arg
 
 
-def signature(name, params, result):
-    args = [parameter(*param) for param in params]
-    tail = ")" + (f" -> {result}" if result else "")
-    line = name + "(" + ", ".join(args) + tail
-    if len(line) > 85 and args:
-        line = name + "(\n    " + ",\n    ".join(args) + ",\n" + tail
-    return f'```python wrap title="Signature"\n{line}\n```'
+def listing(label, rows, *, heading=None, column="Description"):
+    yield f"<details>\n<summary>{heading or label} ({len(rows)})</summary>"
+    yield table((label, column), rows)
+    yield "</details>"
 
 
 def frontmatter(title, summary):
@@ -339,23 +342,10 @@ def guide_link(path):
     return f"[{GUIDES[path][0]}](/{path}/)"
 
 
-# A returned record is best introduced where readers can see the code that made it.
-# Reuse the complete program from its guide, including inputs and printed fields.
-RESULT_EXAMPLES = {
-    "TrainingResult": ("Find the selected weights and open the model after training.", "models/load"),
-    "bundle.Bundle": ("Check the ZIP contents and checksum before copying it.", "models/bundle"),
-    "SampleTrace": ("Find a bird photo’s original path and the transformations that led to this split.", "data/api_trace"),
-    "ImagePrediction": ("Inspect the first validation frame, including any detected objects.", "models/predict_files"),
-    "ComparisonResult": ("Rank two prediction thresholds on the same six validation frames.", "models/compare"),
-    "DatasetComparisonResult": ("Check that moving six images into validation preserved the total.", "data/report"),
-    "ThresholdCalibrationResult": ("Look up the selected threshold for each model.", "models/calibrate"),
-}
-
-
 def reference_path(slug):
     # Functions and classes with worked examples use the same component as the guides.
     prefix = slug.removeprefix("api/").replace("/", ".")
-    interactive = any(key.lower() == prefix or key.lower().startswith(prefix + ".") for key in (*usage.USAGE, *RESULT_EXAMPLES))
+    interactive = any(key.lower() == prefix or key.lower().startswith(prefix + ".") for key in (*usage.USAGE, *usage.RESULT_EXAMPLES))
     return CONTENT / (slug + (".mdx" if interactive else ".md"))
 
 
@@ -364,6 +354,9 @@ class Reference:
         self.entries = entries
         self.source = f"{REPOSITORY}/blob/{revision}/src/"
         self.tooltips = {}
+        self.results = {}
+        self.keywords = {}
+        self.positional = {}
         self.links = {}
         for key, entry in entries.items():
             for alias in [key, *entry.aliases]:
@@ -397,10 +390,21 @@ class Reference:
             summary = summary[:316].rsplit(" ", 1)[0] + "…"
         self.tooltips[path] = dict(label=label, code=code, summary=summary)
 
+    def result_type(self, key, hint):
+        # Only propagate a receiver when the return type identifies one public class.
+        name = (hint or "").removesuffix(" | None")
+        target = self.links.get(name)
+        if target and target.endswith("/"):
+            self.results[key] = target
+
     def callable_tooltip(self, entry, key, anchor, params, result, summary):
+        self.result_type(key, result)
         args = [parameter(arg, "", default) for arg, _, default in params]
         shown = args[:3] + (["…"] if len(args) > 3 else [])
-        code = f"{key}({', '.join(shown)})"
+        if len(args) > 3 or len(key) + len(", ".join(shown)) > 40:
+            code = key + "(\n    " + ",\n    ".join(shown) + "\n)"
+        else:
+            code = f"{key}({', '.join(shown)})"
         if result:
             code += f" -> {result}"
         self.tooltip(entry, anchor, "Method" if anchor else "Function", code, summary)
@@ -411,46 +415,74 @@ class Reference:
         mismatch = args.keys() ^ {name for name, text in descriptions.items() if text}
         if mismatch:
             raise ValueError(f"Check parameter descriptions for {key}: {sorted(mismatch)}")
+        keyword_only = False
+        qualifiers = {}
+        for arg, hint, default in params:
+            if arg.startswith("*"):
+                keyword_only = True
+            elif arg == "/":
+                qualifiers = dict.fromkeys(qualifiers, "positional only")
+            else:
+                qualifiers[arg] = "keyword only" if keyword_only else ""
+        self.positional[key] = [arg for arg in qualifiers if qualifiers[arg] != "keyword only"]
         for title, rows in doc.parameters.items():
             if not rows:
                 continue
             label = "Fields" if attributes and title == "Parameters" else title
             values = []
-            for name, text in rows.items():
-                arg, hint, default = args[name]
+            for name, (arg, hint, default) in args.items():
+                if name not in rows:
+                    continue
+                text = rows[name]
                 code = f"`{arg}`"
                 if attributes:
                     anchor = name
-                    code = f'<span id="{anchor}">{code}</span><br/>`{hint}`'
                 else:
                     prefix = key.removeprefix(entry.key + ".") + "-" if key != entry.key else ""
                     if isinstance(entry.node, ast.ClassDef) and key == entry.key:
                         prefix = "init-"
                     anchor = prefix + name
-                    code = f'<span id="{anchor}">[{code}](#{anchor})</span>'
+                code = f'<span id="{anchor}">[{code}](#{anchor})</span>'
+                if (not arg.startswith(("*", "_")) and qualifiers.get(arg) != "positional only"
+                        and title != "Attributes"):
+                    self.keywords.setdefault(key, {})[name] = anchor
                 kind = "Field" if attributes else "Parameter"
                 self.tooltip(entry, anchor, f"{kind} · {key}", parameter(arg, hint, default), text)
                 description = self.prose(text, entry.key)
                 if (key, name) in {("train", "weights"), ("Dataset.visualize", "weights")}:
                     description += (' Use `weights="local.pt"`, `weights="animals-model.zip"`, `weights="gdrive:models/local.pt"` or '
                                     '`weights="wandb:team/project/run123"`. See [model sources](/inference/models/#model-sources).')
+                if key == "train" and name == "weights":
+                    description += " [Fine-tune an existing model](/training/train/#fine-tune-an-existing-model)."
+                if key == "train" and name == "resume":
+                    description += " [Compare weights and resume](/training/train/#weights-or-resume)."
                 if (key, name) in {("Model", "source"), ("Model.load_many", "models")}:
                     description += " See [model source syntax](#model-sources)."
                 if (key, name) in {("TrainingSession", "wandb"), ("train", "wandb")}:
                     description += " [Track a training run](/integrations/wandb/#track-a-training-run)."
                 if (key, name) == ("CheckpointConfig", "backup_dir"):
                     description += ' Use `"gdrive:backups"` for [Google Drive](/integrations/wandb/#google-drive-backups).'
+                details = []
+                if hint:
+                    details.append(f"`{hint}`")
+                if default:
+                    details.append(f"Default `{default}`")
+                if qualifiers.get(arg):
+                    details.append(qualifiers[arg])
+                if details:
+                    description += '<br/><span class="parameter-info">' + " · ".join(details) + "</span>"
                 values.append((code, description))
-            yield table((label, "Description"), values)
+            constructor = key == entry.key and isinstance(entry.node, ast.ClassDef) and not attributes
+            yield from listing(label, values, heading="Constructor parameters" if constructor else label)
         if doc.notes:
             yield self.prose(doc.notes, entry.key)
-        if doc.returns:
-            yield "**Returns** " + self.prose(doc.returns, entry.key)
-        if key in RESULTS and not result:
-            yield f"**Returns** `{RESULTS[key]}`"
-        elif not result and not attributes and not doc.returns and (
-            key != entry.key or isinstance(entry.node, ast.FunctionDef)
-        ):
+        returned = result or RESULTS.get(key)
+        if returned or doc.returns:
+            parts = [f"`{returned}`"] if returned else []
+            if doc.returns:
+                parts.append(self.prose(doc.returns, entry.key))
+            yield "**Returns** " + " · ".join(parts)
+        elif key != entry.key or isinstance(entry.node, ast.FunctionDef):
             raise ValueError(f"Missing result type or description for {key}")
         if key in NOTES and key != entry.key:
             yield NOTES[key]
@@ -460,34 +492,55 @@ class Reference:
         if links:
             yield "Related types · " + " · ".join(links)
 
-    def member(self, entry, node):
-        key = f"{entry.key}.{node.name}"
-        doc = describe(node, key)
-        yield f"### {node.name}"
-        summary, _, more = doc.intro.partition("\n\n")
-        yield self.prose(summary, entry.key)
-        result = annotation(node.returns)
-        if any(ast.unparse(d) == "property" for d in node.decorator_list):
+    def members(self, entry, members, seen):
+        properties = []
+        for node in members:
+            key = f"{entry.key}.{node.name}"
+            doc = describe(node, key)
+            summary, _, more = doc.intro.partition("\n\n")
+            result = annotation(node.returns)
+            if any(ast.unparse(d) == "property" for d in node.decorator_list):
+                hint = result or RESULTS[key]
+                self.result_type(key, hint)
+                self.tooltip(entry, node.name, "Property", f"{key}: {hint}", summary)
+                output = f"[`{hint}`]({self.links[hint]})" if hint in self.links else f"`{hint}`"
+                label = f'<span id="{node.name}">[`{node.name}`](#{node.name})</span><br/>{output}'
+                properties.append((label, self.prose(doc.intro, entry.key) + " " + self.source_link(entry, node)))
+                continue
+
+            yield f"### {node.name}"
+            yield from usage.example(key, seen, node.name)
             if more:
                 yield self.prose(more, entry.key)
-            hint = result or RESULTS[key]
-            self.tooltip(entry, node.name, "Property", f"{key}: {hint}", summary)
-            output = f"[`{hint}`]({self.links[hint]})" if hint in self.links else f"`{hint}`"
-            yield f"Property · {output} · {self.source_link(entry, node)}"
-            return
-        if key == "Model.load_many":
-            yield ('Use `Model.load_many({"baseline": "local.pt", "candidate": "wandb:team/project/run123"})` '
-                   'with your own [paths and run IDs](#model-sources).')
-        yield from usage.example(key)
-        if more:
-            yield self.prose(more, entry.key)
-        params = list(arguments(node))
-        self.callable_tooltip(entry, key, node.name, params, result or RESULTS.get(key), summary)
-        yield signature(f"{entry.node.name}.{node.name}", params, result)
-        yield from self.details(entry, key, doc, params, result)
-        yield self.source_link(entry, node)
+            params = list(arguments(node))
+            self.callable_tooltip(entry, key, node.name, params, result or RESULTS.get(key), summary)
+            yield from self.details(entry, key, doc, params, result)
+            yield self.source_link(entry, node)
+        if properties:
+            yield from listing("Property", properties, heading="Properties")
 
-    def class_details(self, entry, doc):
+    def class_details(self, entry, doc, seen):
+        node = entry.node
+        methods = {item.name: item for item in node.body if isinstance(item, ast.FunctionDef)}
+        has_example = entry.key in usage.USAGE or entry.key in usage.RESULT_EXAMPLES
+        if has_example:
+            yield from self.constructor(entry, doc, methods)
+        public = {key: value for key, value in methods.items() if not key.startswith("_")}
+        for guide, names in SECTIONS.get(entry.key, {}).items():
+            members = [public.pop(name) for name in names.split() if name in public]
+            if members:
+                yield "## " + GUIDES[guide][0]
+                yield from self.members(entry, members, seen)
+                yield f"Read the guide · {guide_link(guide)}"
+        if public:
+            yield "## Members"
+            yield from self.members(entry, public.values(), seen)
+
+        if not has_example:
+            yield "## Class reference"
+            yield from self.constructor(entry, doc, methods)
+
+    def constructor(self, entry, doc, methods):
         node = entry.node
         if any(ast.unparse(base) == "Enum" for base in node.bases):
             values = []
@@ -496,36 +549,12 @@ class Reference:
                     name = ast.unparse(item.targets[0])
                     self.tooltip(entry, name.lower(), "Member", f"{entry.key}.{name} = {ast.unparse(item.value)}", "")
                     values.append((f'<span id="{name.lower()}">`{node.name}.{name}`</span>', f"`{ast.unparse(item.value)}`"))
-            yield table(("Member", "Value"), values)
-        methods = {item.name: item for item in node.body if isinstance(item, ast.FunctionDef)}
+            yield from listing("Member", values, heading="Members", column="Value")
         init = methods.get("__init__")
         data_fields = list(fields(node))
         if init or data_fields:
-            protocol = any(ast.unparse(base) == "Protocol" for base in node.bases)
-            params = list(arguments(init)) if init else [(n, t, d) for n, t, d, include in data_fields if include]
-            collapse = entry.key in {"Dataset", "Model", "TrainingResult"}
-            if collapse:
-                yield "<details>\n<summary>Constructor signature</summary>"
-            if not protocol:
-                yield signature(node.name, params, "")
-            if collapse and not init:
-                yield "</details>"
-            params.extend((n, t, d) for n, t, d, include in data_fields if not include)
+            params = list(arguments(init)) if init else [(n, t, d) for n, t, d, _ in data_fields]
             yield from self.details(entry, entry.key, doc, params, "", attributes=bool(data_fields))
-            if collapse and init:
-                yield "</details>"
-        public = {key: value for key, value in methods.items() if not key.startswith("_")}
-        for guide, names in SECTIONS.get(entry.key, {}).items():
-            members = [public.pop(name) for name in names.split() if name in public]
-            if members:
-                yield "## " + GUIDES[guide][0]
-                yield f"Read the guide · {guide_link(guide)}"
-                for member in members:
-                    yield from self.member(entry, member)
-        if public:
-            yield "## Members"
-            for member in public.values():
-                yield from self.member(entry, member)
 
     def page(self, entry, guide):
         node, key = entry.node, entry.key
@@ -540,77 +569,102 @@ class Reference:
         if isinstance(node, ast.FunctionDef):
             self.callable_tooltip(entry, key, "", arguments(node), annotation(node.returns) or RESULTS.get(key), summary)
         else:
-            self.tooltip(entry, "", "Class" if isinstance(node, ast.ClassDef) else "Python API", key, summary)
-        yield self.prose(summary, key)
-        scope, _, name = key.rpartition(".")
-        module_name = f"{PACKAGE}.{scope}" if scope else PACKAGE
-        yield f"```python\nfrom {module_name} import {name}\n```"
-        if entry.aliases:
-            yield "Also available as " + ", ".join(f"`{PACKAGE}.{alias}`" for alias in entry.aliases) + "."
-        yield f"{guide_link(guide)} · {self.source_link(entry, node)}"
+            self.tooltip(entry, "", "Class" if isinstance(node, ast.ClassDef) else "Type alias", key, summary)
+        seen = {}
+        if key in usage.USAGE or key in usage.RESULT_EXAMPLES:
+            yield from usage.example(key, seen, "")
+        else:
+            yield self.prose(summary, key)
         if key in NOTES:
             yield NOTES[key]
-        if key in usage.USAGE:
-            yield from usage.example(key)
-        elif key in RESULT_EXAMPLES:
-            purpose, source = RESULT_EXAMPLES[key]
-            yield f"**Example** · {purpose}"
-            yield f'<Example name="{source}" />'
-            yield from usage.plot(source)
         if key == "Model":
             yield "## Model sources"
             yield "<ModelSources />"
         if more:
             yield self.prose(more, key)
         if isinstance(node, ast.ClassDef):
-            yield from self.class_details(entry, doc)
+            yield from self.class_details(entry, doc, seen)
         elif isinstance(node, ast.FunctionDef):
             if key not in usage.USAGE:
                 raise ValueError(f"Missing usage example for {key}")
             params, result = list(arguments(node)), annotation(node.returns)
-            yield signature(name, params, result)
             yield from self.details(entry, key, doc, params, result)
         elif isinstance(node, ast.Assign):
             yield f"```python\n{ast.unparse(node)}\n```"
-        elif key == "__version__":
-            yield "Type · `str`"
         else:
             raise ValueError(f"Unsupported export {key}")
 
+        scope, _, name = key.rpartition(".")
+        module_name = f"{PACKAGE}.{scope}" if scope else PACKAGE
+        yield "## Import"
+        yield f"```python\nfrom {module_name} import {name}\n```"
+        if entry.aliases:
+            yield "Also available as " + ", ".join(f"`{PACKAGE}.{alias}`" for alias in entry.aliases) + "."
+        yield f"{guide_link(guide)} · {self.source_link(entry, node)}"
+
     def render(self):
-        pages, groups = {}, {}
+        pages = {}
+        groups = {kind: [] for kind in API_GROUPS}
         for guide, (_, keys) in GUIDES.items():
-            group = guide.split("/")[0].capitalize()
-            if group == "Integrations":
-                group = "W&B · CoreWeave"
-            if group == "Loading":
-                group = "Loading / Validation"
             for key in keys.split():
                 if key not in self.entries:
                     continue
                 entry = self.entries[key]
                 if entry.slug in pages:
                     raise ValueError(f"Duplicate API page {entry.slug}")
-                groups.setdefault(group, []).append(entry)
+                groups[type(entry.node)].append(entry)
                 pages[entry.slug] = "\n\n".join(part for part in self.page(entry, guide) if part) + "\n"
         missing = set(self.entries) - {entry.key for group in groups.values() for entry in group}
         if missing:
             raise ValueError(f"Assign these new public exports to a guide in GUIDES: {sorted(missing)}")
         sidebar = []
-        index = [frontmatter("API reference", "Browse every public dataset-fixer import by task."),
+        index = [frontmatter("API reference", "Browse Python classes, functions and type aliases in dataset-fixer."),
                  "Start with [Dataset.open](/api/dataset/#open) to load data, [train](/api/train/) to fit a model "
                  "or [Model.predict](/api/model/#predict) to run inference. Each entry links to its Python source."]
-        for title, group in groups.items():
+        for kind, group in groups.items():
+            if not group:
+                continue
+            title = API_GROUPS[kind]
+            group.sort(key=lambda entry: entry.key.casefold())
             index.append(f"## {title}")
             index.append(table(("Python API", "Purpose"), [
                 (f"[`{entry.key}`](/" + entry.slug + "/)", self.prose(
                     describe(entry.node, entry.key).intro.splitlines()[0], entry.key))
                 for entry in group
             ]))
-            sidebar.append({"label": title, "items": [{"label": e.key, "slug": e.slug} for e in group]})
+            sidebar.append({"label": title, "items": [
+                {"label": e.key, "slug": e.slug, "attrs": {"data-api-kind": self.tooltips[f"/{e.slug}/"]["label"]}}
+                for e in group
+            ]})
         pages["api/index"] = "\n\n".join(index) + "\n"
         files = {reference_path(slug): body for slug, body in pages.items()}
         files[SIDEBAR] = json.dumps(sidebar, indent=2) + "\n"
+        # Keep the full signatures and descriptions lazy until readers hover or focus a link.
+        symbols = {path: tip["label"] for path, tip in self.tooltips.items()
+                   if tip["label"] in {"Class", "Function", "Method", "Type alias"}}
+        # Resolve imports, keyword arguments and chained calls without loading docstrings.
+        imports = {alias: self.links[key] for key, entry in self.entries.items() for alias in (key, *entry.aliases)}
+        # Forwarded options keep the original parameter's documentation.
+        for method, owner, excluded in (
+            ("id.train", "train", {"dataset", "type"}),
+            ("id.Gallery.visualize", "Dataset.visualize", set()),
+            ("id.Gallery.visualize_attention", "id.visualize_attention", {"source", "gallery", "identity_id"}),
+        ):
+            if method in self.links and owner in self.keywords:
+                args = self.keywords.setdefault(method, {})
+                for name, anchor in self.keywords[owner].items():
+                    if name not in excluded:
+                        args.setdefault(name, self.links[owner].split("#")[0] + "#" + anchor)
+        code = {
+            "imports": imports,
+            "results": {self.links[key]: path for key, path in self.results.items()},
+            "keywords": {self.links[key]: params for key, params in self.keywords.items()},
+            "positional": {self.links[key]: names for key, names in self.positional.items() if names},
+            "members": [path for path, tip in self.tooltips.items()
+                        if tip["label"].startswith(("Property", "Field", "Member"))],
+        }
+        files[ROOT / ".generated/code-api.json"] = json.dumps(code, indent=2) + "\n"
+        files[ROOT / ".generated/symbols.json"] = json.dumps(symbols, indent=2) + "\n"
         files[ROOT / ".generated/tooltips.json"] = json.dumps(self.tooltips, ensure_ascii=False) + "\n"
         return files
 

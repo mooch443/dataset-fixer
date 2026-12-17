@@ -82,7 +82,7 @@ USAGE = {
         "models/id_attention", _ENROLLED,
     ),
     "id.explain_markings": (
-        "Blur the orange box in each clip. A positive effect means the match got weaker after blurring.",
+        "Blur the marked region in each clip to test whether it helps identify the animal.",
         "models/id_markings", _ENROLLED,
     ),
     "id.Protocol.open_set": (
@@ -98,8 +98,7 @@ USAGE = {
         "models/id_train_open", _OPEN,
     ),
     "TrainingResult.calibrate": (
-        "Use the reserved animal to choose a rejection threshold. A reliable estimate of false matches "
-        "requires many more animals.", "models/id_calibrate", _OPEN_TRAINED,
+        "Use the reserved animal to choose a rejection threshold.", "models/id_calibrate", _OPEN_TRAINED,
     ),
     "Model.calibrate": (
         "Calibrate a specific gallery using the animal left out of training and enrollment.",
@@ -117,4 +116,39 @@ USAGE = {
         "Check the threshold against the encoder and gallery before applying it.",
         "models/id_rejection", _CALIBRATED,
     ),
+}
+
+
+EXPLANATIONS = {
+    "models/train_id": "The [protocol](/api/id/protocol/) reserves up to two references per animal. "
+                       "The printed ZIP contains the trained encoder for later enrollment.",
+    "models/id_crops": "The [crop counts](/api/id/stats/) show that each animal appears in all four clips "
+                       "and contributes twelve samples.",
+    "models/predict_id": "The [gallery](/api/id/gallery/) holds the reference animals. In the first result, "
+                         "[identity_id](/api/imageprediction/#identity_id) names the closest match.",
+    "models/id_scores": "Each key names an [enrolled animal](/api/id/gallery/#identities). "
+                        "The largest value identifies the closest match for the first query.",
+    "models/id_gallery": "After [validation](/api/id/gallery/#validate), the summary shows how many candidates "
+                         "each animal had and whether any fell short of the requested reference count.",
+    "models/id_references": "The [three columns](/api/dataset/#visualize-columns) show six reference crops. "
+                            "Check that both crops of each animal show useful identifying features.",
+    "models/id_reference_attention": "Each [overlay](/api/id/gallery/#visualize_attention) highlights which areas "
+                                     "of the reference crop help distinguish the animal from its rivals.",
+    "models/id_attention": "The [two queries](/api/id/visualize_attention/#samples) show whether the match "
+                           "depends on the animal’s markings or on the background.",
+    "models/id_markings": "A positive [effect](/api/id/explain_markings/) means that blurring the marked patch "
+                          "weakened the match in that clip. Negative values mean the match got stronger.",
+    "models/id_open_set": "Only the first two animals appear in the training counts. The "
+                          "[reserved animal](/api/id/protocol/#open_set-unknown_identities) supplies unknown queries.",
+    "models/id_encoder": "Pooling collapses each feature map to one value. Flattening leaves the "
+                         "[16 features](/api/id/register_backbone/#feature_dim) declared during registration.",
+    "models/id_train_open": "The [default augmentations](/api/id/default_augmentations/) vary the training crops. "
+                            "The printed ZIP stores the encoder trained on the two known animals.",
+    "models/id_calibrate": "The first number counts six unknown queries. The second is the cutoff for the "
+                           "[1% false identification target](/api/trainingresult/#calibrate-target_fpir). "
+                           "Six queries are too few to establish that rate reliably.",
+    "models/id_calibrate_model": "The printed threshold applies to this [gallery](/api/model/#calibrate-gallery) "
+                                 "and encoder. Its 1% target concerns matches accepted for unknown animals.",
+    "models/id_rejection": "The [saved threshold](/api/id/rejectioncalibration/#save) applies to every validation "
+                           "query. The count includes known animals whose scores fell below it.",
 }

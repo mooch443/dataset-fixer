@@ -11,7 +11,7 @@ const outputs: Record<string, string> = process.env.FIXER_DOCS_PREVIEWS
 const { name, live = false, apiKey } = Astro.props;
 const program = programs[name as keyof typeof programs];
 const download = `/examples/${apiKey ?? name.replace('/', '-')}.py`;
-const ownModel = ['models/local', 'models/reopen', 'models/predict_files'].includes(name);
+const ownModel = ['models/local', 'models/reopen', 'models/predict_files', 'models/fine_tune_files'].includes(name);
 const { photos, trained } = program;
 const backend = {id: 'Identification', rfdetr: 'RF-DETR', nnunet: 'nnU-Net', yolo: 'YOLO'}[program.backend];
 const code = snippets[`/examples/${name}.py`] as string;
@@ -24,7 +24,7 @@ if (!code) throw new Error(`Unknown documentation example: ${name}`);
   {live ?
     <div class="live" data-runtime={release.runtime} data-packages={release.packages.join(',')}>
       <div class="tools">
-        <span>Python</span>
+        <span>Python <small> · Ctrl+Space for suggestions</small></span>
         <button data-copy>Copy</button>
         <button data-reset>Reset</button>
         <button data-run disabled>▶ Run</button>
@@ -150,6 +150,8 @@ if (!code) throw new Error(`Unknown documentation example: ${name}`);
     white-space:pre-wrap; overflow-wrap:anywhere; background:var(--sl-color-bg-sidebar); font:.86rem/1.6 var(--sl-font-mono); }
   .live :is(.tools,.info) { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .85rem;
     background:var(--sl-color-bg-sidebar); padding:.55rem .95rem; font-size:.8rem; color:var(--sl-color-gray-2); }
+  .live .tools small { font:inherit; color:var(--sl-color-gray-2); }
+  @container (max-width: 32rem) { .live .tools small { display:none; } }
   .live .tools span { font-family:var(--sl-font-mono); color:var(--sl-color-text-accent); margin-inline-end:auto; }
   .live button { cursor:pointer; padding:.2rem 0; font:inherit; font-weight:550; border:0; color:inherit; background:none; }
   .live button:hover { text-decoration:underline; }

@@ -6,9 +6,11 @@ description: "Generate three short clips and plot the head and tail of each anim
 import Example from '../../../components/Example.astro';
 import Figure from '../../../components/Figure.astro';
 
-Set [`task="pose"`](/api/synthetic/generate/#task) in [`synthetic.generate`](/api/synthetic/generate/) to label the head and tail of each animal. The example makes [three clips](/api/synthetic/generate/#clips) of [four frames](/api/synthetic/generate/#frames_per_clip) each.
+Generate labeled scenes to check how pose markers line up with moving animals.
 
 <Example name="data/synthetic" />
+
+Set [`task="pose"`](/api/synthetic/generate/#task) in [`synthetic.generate`](/api/synthetic/generate/) to label the head and tail of each animal. The example makes [three clips](/api/synthetic/generate/#clips) of [four frames](/api/synthetic/generate/#frames_per_clip) each.
 
 The printed [dataset](/api/dataset/) shows 12 frames and 36 annotations. Each of the [three animals](/api/synthetic/generate/#individuals) contributes one pose per frame. The head and tail together make up a pose.
 

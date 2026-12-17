@@ -6,9 +6,11 @@ description: "Inspect a validated dataset and select a reproducible view without
 import Example from '../../../components/Example.astro';
 import Figure from '../../../components/Figure.astro';
 
-Use [`Dataset.filter`](/api/dataset/#filter) with [`gt_annotated=True`](/api/dataset/#filter-gt_annotated) to keep labeled training images. Then [sample three photos](/api/dataset/#sample-n) from the [camera-trap dataset](/loading/open/#sample-data).
+Inspect three labeled photos before deciding which images to keep.
 
 <Example name="data/inspect_samples" />
+
+Use [`Dataset.filter`](/api/dataset/#filter) with [`gt_annotated=True`](/api/dataset/#filter-gt_annotated) to keep labeled training images. Then [sample three photos](/api/dataset/#sample-n) from the [camera-trap dataset](/loading/open/#sample-data).
 
 <Figure name="data/selection" alt="Three sampled camera-trap photographs with their annotated boxes">Read the labels using [`sample.classes`](/api/dataset/#classes). From left to right they are `2` for bird, `0` for frog and `1` for lizard.</Figure>
 

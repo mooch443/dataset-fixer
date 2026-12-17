@@ -2,7 +2,12 @@
 cached = model.predict(dataset, split="val", cache_only=True)
 
 # Compare two operating points of the same checkpoint on the full validation split.
-models = df.Model.load_many({model.name: model, "strict": model})
+models = df.Model.load_many({
+    model.name: model,
+    "strict": model,
+})
+
 models = models.configure({"strict": {"prediction_threshold": 0.65}})
 comparison = models.compare(dataset, split="val", model_identity="name")
-print(comparison.ranking.filter(items=["rank", "model", "score", "dice", "rank1"]).to_string(index=False))
+columns = ["rank", "model", "score", "dice", "rank1"]
+print(comparison.ranking.filter(items=columns).to_string(index=False))

@@ -9,9 +9,11 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 ## Preview the plan
 
-The plan [keeps pairs of photographs together](/api/dataset/#split-group_by), then [tiles each split](/api/dataset/#tile). [`export(dry_run=True)`](/api/dataset/#export-dry_run) prints the plan so you can check the order and destination before writing images.
+Check where the tiles will go before writing any images.
 
 <Example name="data/dry_run" live />
+
+The plan [keeps pairs of photographs together](/api/dataset/#split-group_by), then [tiles each split](/api/dataset/#tile). [`export(dry_run=True)`](/api/dataset/#export-dry_run) prints the operations in the order they would run.
 
 ## Write a dataset locally
 
@@ -26,22 +28,28 @@ Choose a fresh [destination](/api/dataset/#export-destination) outside the sourc
     [`saved.data_yaml`](/api/dataset/#data_yaml) points to `animals-split/data.yaml`. Both [splits](/api/dataset/#splits) are present. [`Ready to train True`](/api/dataset/#training_ready) means the dataset passed the [structure checks](/api/dataset/#assert_trainable). [`backend=False`](/api/dataset/#assert_trainable-backend) leaves the training software unchecked. [Compare the split with the original](/plotting/reports/#compare-a-transformation).
   </TabItem>
   <TabItem label="Instance segmentation">
-    [`export_formats`](/api/dataset/#export_formats) writes two versions of the same scenes. The first print shows the [YOLO configuration](/api/dataset/#data_yaml), the second shows the [mask folders](/api/dataset/#mask_dirs).
+    Save both polygons and masks so you can compare their outlines.
 
     <Example name="data/formats" />
+
+    [`export_formats`](/api/dataset/#export_formats) writes two versions of the same scenes. The first print shows the [YOLO configuration](/api/dataset/#data_yaml), the second shows the [mask folders](/api/dataset/#mask_dirs).
 
     [`allow_lossy=True`](/api/dataset/#export_formats-allow_lossy) lets the exporter simplify shapes to fit YOLO polygons. Both versions use those polygons. To keep the exact foreground, use the Semantic segmentation example.
   </TabItem>
   <TabItem label="Semantic segmentation">
-    Export directly from the generated scene to keep holes in the foreground. The reopened [`Dataset`](/api/dataset/) reports its [format](/api/dataset/#format) and [mask folders](/api/dataset/#mask_dirs).
+    Preserve holes in the foreground by exporting masks directly.
 
     <Example name="data/masks" />
+
+    The reopened [`Dataset`](/api/dataset/) reports its [format](/api/dataset/#format) and [mask folders](/api/dataset/#mask_dirs).
     <Figure name="data/masks" alt="Foreground masks over two generated scenes">Every animal contributes to the same foreground class. Look for gaps between the animals in each frame.</Figure>
   </TabItem>
   <TabItem label="Identification">
-    Create crops with [`synthetic.identity`](/api/synthetic/identity/). The example [copies the images](/api/dataset/#export-copy_images) into `individuals` as [PNGs](/api/dataset/#export-image_format) so the manifest can travel with them.
+    Package the identity crops so you can move them with their labels.
 
     <Example name="data/export_identity" />
+
+    Create crops with [`synthetic.identity`](/api/synthetic/identity/). The example [copies the images](/api/dataset/#export-copy_images) into `individuals` as [PNGs](/api/dataset/#export-image_format) so the manifest can travel with them.
 
     The first record in `samples.jsonl` under [`portable.location`](/api/dataset/#location) links `images/00000000.png` to `individual-0000` in frame 0 of `clip-0000`. Its `split` tells you the crop belongs to the training set.
   </TabItem>

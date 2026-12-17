@@ -81,7 +81,7 @@ def main():
         ):
             raise ValueError(f"{name}: stale release or unexpanded component")
         check_links(name, page)
-        # Match both the signature and the public import from the generated API.
+        # Keep public imports and type aliases intact in both Markdown views.
         for code in re.findall(r"```python[^\n]*\n(.*?)```", original, re.S):
             if code not in page or code not in full:
                 raise ValueError(f"{name}: missing or changed Python block")

@@ -19,9 +19,9 @@ def record(name, text):
 
 
 def assemble(root):
-    from usage import PLOTS, SOURCES, USAGE, guide_names
+    from usage import PLOTS, SOURCES, USAGE, example_names
     outputs = {}
-    for name in sorted(set(guide_names()) | {name for _, name, _ in USAGE.values()}):
+    for name in sorted(set(example_names()) | {name for _, name, _ in USAGE.values()}):
         path = root / (name + ".txt")
         if name.startswith("external/"):
             path = SOURCES / (name + ".txt")

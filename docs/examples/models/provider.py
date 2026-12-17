@@ -8,7 +8,10 @@ class WithNotes:
     config = df.CheckpointConfig(every_n_epochs=1)
 
     def checkpoints(self, trainer, defaults):
-        return replace(defaults, files={**defaults.files, "notes.txt": notes})
+        return replace(defaults, files={
+            **defaults.files,
+            "notes.txt": notes,
+        })
 
 # Check what would be saved before using checkpointing=WithNotes() in another run.
 selected = WithNotes().checkpoints(trainer=None, defaults=result.checkpoints)

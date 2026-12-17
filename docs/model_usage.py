@@ -20,7 +20,7 @@ USAGE = {
                                        "models/provider", TRAINED),
     "TrainingSession.finish": ("Retry any pending writes before copying the final bundle.",
                                "models/finish", TRAINED),
-    "TrainingResult.evaluate": ("Check the chosen checkpoint on two held-out photos.",
+    "TrainingResult.evaluate": ("Check the chosen checkpoint on two held-out frames.",
                                 "models/evaluate", TRAINED),
     "Geometry.create": ("Find the scale needed to turn a 256-pixel tile into a 512-pixel model input.",
                         "models/geometry", ()),
@@ -48,7 +48,7 @@ USAGE = {
                                 "models/compare", PREDICTED),
     "ModelCollection.predict": ("Count the frames in which each model found an animal.",
                                 "models/collection_predict", COMPARED),
-    "ModelCollection.iter_predictions": ("Read one summary at a time and release each model before loading the next.",
+    "ModelCollection.iter_predictions": ("Count images for one model at a time and release it before loading the next.",
                                          "models/stream", COMPARED),
     "ModelCollection.visualize": ("Compare the reference outlines with the two prediction panels, first the default cutoff and then 0.65.",
                                   "models/collection_preview", COMPARED),
@@ -152,3 +152,58 @@ def check(run, scope, task, figures):
         shutil.copyfile("validation.png", figures / "validation.png")
     run("release")
     assert not model.loaded
+
+
+EXPLANATIONS = {
+    "models/config": "The first record shows a single [epoch](/api/trainingconfig/#epochs) with two images per batch. "
+                     "The second sets the [checkpoint interval](/api/checkpointconfig/#every_n_epochs) to one epoch.",
+    "models/train_yolo": "The YAML file initializes the detector locally. When the [session](/api/trainingsession/) "
+                         "closes, the printed [bundle](/api/trainingresult/#bundle) path points to the trained model ZIP.",
+    "models/bundle": "The [checkpoint](/api/bundle/outcome/#checkpoint) supplies the weights. "
+                     "The printed archive includes its path, byte count and SHA-256 digest so you can verify a copy.",
+    "models/provider": "The provider adds the notes to the [checkpoint files](/api/checkpoints/#files). "
+                       "The two paths show that the best weights and the notes are both available.",
+    "models/finish": "Once [finish](/api/trainingsession/#finish) returns, the printed ZIP is ready to copy.",
+    "models/evaluate": "The [ranking](/api/comparisonresult/#ranking) scores the checkpoint on two validation frames. "
+                       "The last line gives the folder containing the evaluation report.",
+    "models/geometry": "Each side doubles from 256 to 512 pixels, so the [scale factor](/api/geometry/#upscale_factor) is 2.",
+    "models/local": "The first line identifies the model and its [backend](/api/model/#kind). "
+                    "The second shows which local weights the model resolved.",
+    "models/identity_card": "The [hash](/api/model/#hash) distinguishes this export from another run with the same name. "
+                            "The remaining values show the task and input resolution.",
+    "models/release": "After [unloading](/api/model/#unload), the first line reads `False`. "
+                      "The second confirms that all six validation records remain available.",
+    "models/predict_files": "The [summary](/api/predictionresult/#summary) counts images and detections separately. "
+                            "Even an image with zero detections has an [image record](/api/imageprediction/).",
+    "models/single_compare": "The single row in the [ranking](/api/comparisonresult/#ranking) gives the checkpoint’s "
+                             "score across the validation split.",
+    "models/single_preview": "The [saved image](/api/model/#visualize-destination) shows the original frame, "
+                             "its labels and the model output from left to right.",
+    "models/compare": "The [ranking labels](/api/modelcollection/#compare-model_identity) distinguish the two models "
+                      "even though they share weights. Equal scores mean that raising the cutoff to 0.65 gave no gain.",
+    "models/collection_predict": "Each [prediction batch](/api/predictionresult/) contributes one count per frame "
+                                 "with a detection, even if several animals appear in it.",
+    "models/stream": "Each line gives the model name and number of processed images. "
+                     "The [unload option](/api/modelcollection/#iter_predictions-unload) frees each runtime in turn.",
+    "models/collection_preview": "Compare the last two panels of the [saved figure](/api/modelcollection/#visualize-destination) "
+                                 "to see which pixels disappear at the stricter cutoff.",
+    "models/foreground": "Each row pairs the number of pixels above the [cutoff](/api/predictionresult/#as_semantic-prediction_threshold) "
+                         "with the highest foreground score in the frame.",
+    "models/save_predictions": "The printed path locates the manifest in the [export folder](/api/predictionresult/#save-destination).",
+    "models/predict": "The first value counts the six validation images. The second gives the "
+                      "[inference time](/api/predictionresult/#summary) in seconds for the whole split.",
+    "models/plot": "The [single sample](/api/predictionresult/#visualize-samples) comes from an existing prediction batch. "
+                   "The figure lets you compare the reference labels and model output on that frame.",
+    "models/calibrate": "Grouping by [clip folder](/api/calibrate_prediction_thresholds/#group_by) keeps adjacent frames "
+                        "in the same fold. The printed mapping gives the recommended cutoff for each model.",
+    "models/labels": "The [full label](/api/model_full_label/) adds architecture and resolution to the short title. "
+                     "The remaining lines pair each badge with its display color.",
+    "models/presentation": "The first line gives the [title](/api/modelpresentation/#label). "
+                           "Each pair on the next line gives a badge and its color.",
+    "models/prepare": "The printed [YAML path](/api/convert/prepare/) points the trainer to the exported images and labels.",
+    "models/wandb_offline": "The [run configuration](/api/wandb/configure/#config) includes a model family derived from "
+                            "the framework and task. The logged count covers all six validation frames.",
+    "models/tracking_config": "The [project](/api/wandbconfig/#project) groups runs. The name `animals` identifies this session.",
+    "models/upload": "Offline mode leaves publication unconfirmed. The second line checks that the "
+                     "[bundle](/api/trainingresult/#bundle) still exists locally.",
+}

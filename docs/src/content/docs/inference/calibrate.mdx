@@ -8,17 +8,21 @@ import Example from '../../../components/Example.astro';
 
 ## Tune a foreground threshold
 
-The complete script trains an instance segmentation model and compares three thresholds on the validation split. Its setup [exports foreground masks](/api/dataset/#export-format) to `reference`. For semantic segmentation, `dataset` already includes masks.
+Find a cutoff that separates foreground pixels from the background.
 
 <Example name="models/calibrate" />
+
+The complete script trains an instance segmentation model and compares three thresholds on the validation split. Its setup [exports foreground masks](/api/dataset/#export-format) to `reference`. For semantic segmentation, `dataset` already includes masks.
 
 [`calibrate_prediction_thresholds`](/api/calibrate_prediction_thresholds/) tests [0.25, 0.5 and 0.75](/api/calibrate_prediction_thresholds/#thresholds). With [`folds=2`](/api/calibrate_prediction_thresholds/#folds) and [`group_by`](/api/calibrate_prediction_thresholds/#group_by) set to the clip folder, each of the two validation clips stays intact. The printed [`calibration.recommendations`](/api/thresholdcalibrationresult/#recommendations) maps each model name to its selected threshold. Use a separate test split to measure the chosen setting.
 
 ## Recognize an individual
 
-Which animal is in a new crop? The complete script [trains an identification model](/training/train/#fit-the-model) on three animals, then [enrolls](/api/model/#enroll) two reference crops per animal. It compares each [validation query](/api/id/protocol/#queries) against that gallery.
+Identify a new crop by comparing it with labeled examples.
 
 <Example name="models/predict_id" />
+
+The complete script [trains an identification model](/training/train/#fit-the-model) on three animals, then [enrolls](/api/model/#enroll) two reference crops per animal. It compares each [validation query](/api/id/protocol/#queries) against that gallery.
 
 In the first [`ImagePrediction`](/api/imageprediction/), [`identity_id`](/api/imageprediction/#identity_id) names the closest animal. To check how close the runner-up was, print the [score for every enrolled animal](/api/id/gallery/#scores) for that same query.
 
@@ -36,8 +40,10 @@ The largest score matches the [similarity](/api/imageprediction/#similarity) abo
 
 ## Allow an unknown animal
 
-For a gallery that may be incomplete, [reserve an animal](/api/id/protocol/#open_set) to represent unknown visitors. The complete script leaves `individual-0002` out of training and enrollment. It then [calibrates a threshold](/api/model/#calibrate) on validation queries that include that animal.
+Learn when to reject a match for an animal missing from the gallery.
 
 <Example name="models/id_rejection" />
+
+[Reserve an animal](/api/id/protocol/#open_set) to represent unknown visitors. The complete script leaves `individual-0002` out of training and enrollment. It then [calibrates a threshold](/api/model/#calibrate) on validation queries that include that animal.
 
 [`rejected`](/api/imageprediction/#rejected) is true when the similarity falls below the loaded threshold. This count uses the calibration queries again. Use separate clips to measure rejection accuracy.

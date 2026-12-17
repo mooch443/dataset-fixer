@@ -1062,6 +1062,20 @@ def test_backup_failure_does_not_block_upload_or_other_runs(pose, tmp_path, run,
     assert set((result.output_dir / "bundles").glob("*.zip")) == {result.bundle.path, result.wandb_bundle.path}
 
 
+@pytest.mark.parametrize("num_select", [None, 42])
+def test_stripped_rf_segmentation_checkpoint_uses_native_prediction_count(tmp_path, num_select):
+    from rfdetr import RFDETRSegNano
+    from dataset_fixer.rfdetr_engine import checkpoint_metadata
+
+    path = tmp_path / "checkpoint_best_total.pth"
+    torch.save({"model_name": "RFDETRSegNano", "args": {"num_select": num_select}}, path)
+    metadata = checkpoint_metadata(path)
+    factory = RFDETRSegNano._model_config_class
+    restored = factory(**metadata["model_config"])
+    assert metadata["task"] == "segment"
+    assert restored.num_select == (factory().num_select if num_select is None else num_select)
+
+
 def test_legacy_rf_metadata_and_native_positional_interpolation(pose, tmp_path):
     from dataset_fixer.rfdetr_engine import checkpoint_metadata
     from rfdetr.models.weights import interpolate_position_embeddings

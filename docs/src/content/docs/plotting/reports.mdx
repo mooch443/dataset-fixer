@@ -8,17 +8,21 @@ import Figure from '../../../components/Figure.astro';
 
 ## Read a dataset report
 
-[`Dataset.report`](/api/dataset/#report) places annotated photos above the counts for each split and class. The last line saves the figure as [`overview.png`](/api/dataset/#report-destination).
+Use a report to check how many examples of each class you have.
 
 <Example name="data/open" live />
+
+[`Dataset.report`](/api/dataset/#report) places annotated photos above the counts for each split and class. The last line saves the figure as [`overview.png`](/api/dataset/#report-destination).
 
 All 12 images appear in [`train`](/api/dataset/#splits). Each of the [three classes](/api/dataset/#classes) contributes four labels. Use these counts to check whether a split preserves all the original photos.
 
 ## Compare a transformation
 
-The complete script [keeps each pair together during the split](/exploration/split/#keep-groups-together) and creates `animals-split` beside a copy of the `animals` folder. It [compares](/api/dataset/#compare) the two datasets and saves the plot to [`comparison.png`](/api/dataset/#compare-destination).
+Verify that splitting the dataset preserved all 12 photos.
 
 <Example name="data/report" />
+
+The complete script [keeps each pair together during the split](/exploration/split/#keep-groups-together) and creates `animals-split` beside a copy of the `animals` folder. It [compares](/api/dataset/#compare) the two datasets and saves the plot to [`comparison.png`](/api/dataset/#compare-destination).
 
 <Figure name="data/comparison" alt="Comparison of the original 12 training images with the grouped six-image training and validation splits">Six images moved from training to validation. The total is still 12.</Figure>
 

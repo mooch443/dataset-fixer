@@ -6,19 +6,23 @@ description: "Check labels and inspect skipped images, repaired annotations and 
 import Figure from '../../../components/Figure.astro';
 import Example from '../../../components/Example.astro';
 
-[`Dataset.open`](/api/dataset/#open) checks the labels as it loads the images. With [`deep=True`](/api/dataset/#open-deep) it also looks for identical image files in different splits.
+[`Dataset.open`](/api/dataset/#open) checks the labels as it loads the images.
 
 <Example name="data/validate" live />
 
-## Read the audit
+The loader [checks for duplicate files](/api/dataset/#open-deep) across splits. It [reads one image at a time](/api/dataset/#open-workers) with [progress bars hidden](/api/dataset/#open-progress) so the printed audit is easy to read. [`errors="skip"`](/api/dataset/#open-errors) lets validation continue past recoverable errors.
+
+[`assert_trainable`](/api/dataset/#assert_trainable) checks just the [training split](/api/dataset/#assert_trainable-required_splits) because the sample has no validation split yet. [`backend=False`](/api/dataset/#assert_trainable-backend) runs the structural checks without Ultralytics.
 
 [`dataset.validation_audit`](/api/dataset/#validation_audit) records the result. For the [sample](/loading/open/#sample-data), all 12 photos pass. The loader skipped no images and repaired no labels. The loop prints any [`dataset.warnings`](/api/dataset/#warnings) on separate lines.
 
 ## Keep a duplicate out of training
 
-The complete script [splits the 12 photos equally](/exploration/export/#write-a-dataset-locally) between training and validation. It makes a second directory called `overlap` and deliberately copies one validation photo and its label into the training folders.
+Check what happens when the same photo appears in training and validation.
 
 <Example name="data/duplicates" />
+
+The complete script [splits the 12 photos equally](/exploration/export/#write-a-dataset-locally) between training and validation. It makes a second directory called `overlap` and deliberately copies one validation photo and its label into the training folders.
 
 [`duplicate_splits`](/api/dataset/#open-duplicate_splits) lists the splits in priority order. Putting `val` first protects the validation set. The loader keeps the bird there and excludes the training copy in memory. Both files stay on disk.
 

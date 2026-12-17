@@ -93,8 +93,9 @@ function render(page: Page, seen: Set<string>) {
     .replace(/<br\/>/g, ' · ')
     .replace(/<Figure name="([^"]+)" alt="([^"]+)">([\s\S]*?)<\/Figure>/g, '\n![$2](/figures/$1.png)\n\n$3')
     .replace(/<a [^>]+><img [^>]*src="([^"]+)" alt="([^"]+)"[^>]*><\/a>/g, '\n![$2]($1)\n')
-    .replace(/```python wrap title="Signature"/g, '```python')
     .replace(/<Install(?: extra="(\w+)")? \/>/g, (_, extra) => fence('sh', installCommand(release.ref, extra)))
+    // Normalize layout whitespace before inserting executable scripts and printouts.
+    .replace(/\n{3,}/g, '\n\n')
     .replace(/<Example name="([^"]+)"(?: apiKey="([^"]+)")?( live)? \/>/g,
       (_, name, key, live) => example(name, key, !!live, seen))
     .replace(/\]\(([#/][^)\s]*)\)/g, (_, path) => {
@@ -103,7 +104,7 @@ function render(page: Page, seen: Set<string>) {
       if (path.endsWith('/')) target.pathname = markdownPath(target)!;
       return `](${target})`;
     })
-    .replace(/\n{3,}/g, '\n\n').trim();
+    .trim();
   return `# ${page.data.title}\n\n[dataset-fixer ${release.ref}](${url(page)}) · [Documentation index](${new URL('/llms.txt', site)})\n\n${body}\n`;
 }
 

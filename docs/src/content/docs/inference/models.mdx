@@ -18,20 +18,24 @@ Pass a checkpoint path to [`Model`](/api/model/). Run this in the folder contain
 
 ## Open a saved bundle
 
-A [training run](/training/train/#fit-the-model) creates a ZIP that records how to load its weights. Look for the **Model ZIP** line in [Checkpoints and recovery](/training/checkpoints/#choose-a-starting-point). It gives you [`result.bundle.path`](/api/bundle/bundle/#path). Use that path in both lines below or choose **Copy sample script** to train a detector and copy its bundle to `animals-model.zip`.
+Inspect `animals-model.zip` before loading its weights. Use your own [bundle path](/api/trainingresult/#bundle) throughout or choose **Copy sample script** to train a detector and create the ZIP.
 
 <Example name="models/reopen" />
+
+The **Model ZIP** line in [Checkpoints and recovery](/training/checkpoints/#choose-a-starting-point) gives you [`result.bundle.path`](/api/bundle/bundle/#path). The example lists the files in that archive.
 
 - `bundle_manifest.json` describes the model and lists the [files in the bundle](/api/bundle/bundle/#files). `training.json` and `preparation.json` record the settings for this run.
 - `weights/best.pt` is the checkpoint selected for predictions. This ZIP also includes `weights/last.pt` for [continuing training](/training/checkpoints/#recover-after-a-failure).
 - The last line prints the [model name](/api/model/#name) and [task](/api/model/#task). Here the ZIP stem gives `animals-model` and the model predicts bounding boxes (`detect`).
 
-If you only have a checkpoint, you can [create a smaller bundle](/training/checkpoints/#package-a-single-checkpoint) yourself.
+To train on more labeled images, [fine-tune this bundle](/training/train/#fine-tune-an-existing-model). If you only have a checkpoint, you can [create a smaller bundle](/training/checkpoints/#package-a-single-checkpoint) yourself.
 
 ## Use a training result
 
-[`train`](/api/train/) returns a [`TrainingResult`](/api/trainingresult/). While you still have that object in Python, use [`result.model`](/api/trainingresult/#model) to open the selected checkpoint directly. The complete script [fits a detector](/training/train/#fit-the-model) before printing the result.
+Use the trained model immediately without looking up a file path.
 
 <Example name="models/load" />
+
+[`train`](/api/train/) returns a [`TrainingResult`](/api/trainingresult/). While you still have that object in Python, use [`result.model`](/api/trainingresult/#model) to open the selected checkpoint directly. The complete script [fits a detector](/training/train/#fit-the-model) before printing the result.
 
 Find [`best_weights`](/api/trainingresult/#best_weights) in the printout to locate the file used for [prediction](/inference/predict/). The [`bundle`](/api/trainingresult/#bundle) entry points to the ZIP you can move to another machine. [`finished`](/api/trainingresult/#finished) tells you whether the session has finished its work.

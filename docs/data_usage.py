@@ -6,6 +6,8 @@ from tempfile import TemporaryDirectory
 
 EXPORT = ("data/export",)
 USAGE = {
+    "DatasetValidationError": ("Find the label that prevents a dataset from loading.", "data/api_invalid", ()),
+    "PolygonRepairConfig": ("Close narrow slits in polygon outlines before training.", "data/api_repair", ()),
     "MarkerStyle": ("Zoom in and check the lime outlines against each animal.", "data/customize", ()),
     "Dataset.open": ("Find out which animals are labeled and how the photos are split.", "data/open", ()),
     "Dataset.trace": ("Find the original path of a bird photo after splitting.", "data/api_trace", EXPORT),
@@ -30,7 +32,7 @@ USAGE = {
     "Dataset.sample": ("Pick three labeled photos for a repeatable visual check.", "data/inspect_samples", ()),
     "Dataset.filter": ("Exclude photos without labels before choosing a sample.", "data/inspect_samples", ()),
     "Dataset.add": ("Combine two overlapping selections into four distinct photos for review.", "data/api_add", ()),
-    "Dataset.assert_trainable": ("Check the exported splits before starting training.", "data/export", ()),
+    "Dataset.assert_trainable": ("Check the training photos and labels before creating a validation split.", "data/validate", ()),
     "DatasetTrace.for_sample": ("Trace a validation photo by its filename.", "data/api_trace", EXPORT),
     "DatasetTrace.summary": ("Review the source folders and sample counts behind the split.", "data/api_trace", EXPORT),
     "Task.parse": ("Check whether the task named “boxes” matches the loaded labels.", "data/api_task", ()),
@@ -39,6 +41,132 @@ USAGE = {
     "public_examples.download_sawit_examples": (
         "Download four full-resolution images per species from SAWIT and open the prepared split.",
         "external/download", (),
+    ),
+}
+
+EXPLANATIONS = {
+    "data/open": (
+        "The [task](/api/dataset/#task) is `detect`. The [class IDs](/api/dataset/#classes) "
+        "map to frog, lizard and bird. All 12 photos belong to the [training split](/api/dataset/#splits). "
+        "The [report](/api/dataset/#report) saves their counts and labeled examples to `overview.png`."
+    ),
+    "data/validate": (
+        "One [worker](/api/dataset/#open-workers) reads the files in sequence. "
+        "[Deep validation](/api/dataset/#open-deep) checks for identical photos across splits. "
+        "With [`errors=\"skip\"`](/api/dataset/#open-errors), the [audit](/api/dataset/#validation_audit) "
+        "counts recoverable failures. [The structural check](/api/dataset/#assert_trainable) "
+        "requires only the [training split](/api/dataset/#assert_trainable-required_splits) and "
+        "skips [Ultralytics checks](/api/dataset/#assert_trainable-backend). All 12 photos pass, so the [warnings](/api/dataset/#warnings) loop prints nothing."
+    ),
+    "data/api_invalid": (
+        "The copy contains class 99, outside the three valid IDs. "
+        "[`Dataset.open`](/api/dataset/#open) raises [`DatasetValidationError`](/api/datasetvalidationerror/). "
+        "The issue identifies the first bird label and lists the valid IDs 0, 1 and 2."
+    ),
+    "data/api_repair": (
+        "The export converts three frames to YOLO polygons. "
+        "[`polygon_repair`](/api/dataset/#open-polygon_repair) closes narrow gaps with a three-pixel kernel "
+        "as the loader reads the labels. The audit reads `passed_with_fixes` because the loader repaired the outlines in memory."
+    ),
+    "data/customize": (
+        "The [marker color](/api/markerstyle/#color) sets the lime outlines. "
+        "[Zoom](/api/dataset/#visualize-zoom) centers each crop on an animal and "
+        "[`context_fraction`](/api/dataset/#visualize-context_fraction) keeps some background in view."
+    ),
+    "data/api_trace": (
+        "The [summary](/api/datasettrace/#summary) follows 12 photos from the export back to the source. "
+        "The first [dataset record](/api/datasettracenode/) describes the export. "
+        "The first [sample](/api/sampletrace/) records one photo’s history. "
+        "[`for_sample`](/api/datasettrace/#for_sample) finds the bird that moved from training to validation."
+    ),
+    "data/api_update": (
+        "The printed [manifest path](/api/dataset/#manifest_path) points inside `animals-updated`. "
+        "The original `animals-split` directory stays intact."
+    ),
+    "data/split": (
+        "[`group_by`](/api/dataset/#split-group_by) uses the parent folder as the group name. "
+        "Each printed row accounts for two photos. Three folders go to training and three to validation."
+    ),
+    "data/identity": (
+        "[`synthetic.identity`](/api/synthetic/identity/) crops each animal in every frame. "
+        "Holding out [one clip](/api/dataset/#holdout-clip_id) leaves eight training crops and four test crops "
+        "per animal. The image shows three test crops."
+    ),
+    "data/sampling": (
+        "Each individual has two training clips and one validation clip. "
+        "[`samples_per_epoch`](/api/dataset/#with_sampling-samples_per_epoch) controls how many crops "
+        "the trainer draws. The stored counts stay the same."
+    ),
+    "data/api_coverage": (
+        "Only `individual-0000` drops from two training clips to one. "
+        "The [counts](/api/id/stats/) show that all three individuals still have a validation clip."
+    ),
+    "data/api_move_class": (
+        "Grouping by [folder](/api/dataset/#move_images_with_classes-group_by) keeps each pair together. "
+        "The plan puts four bird photos in `test` and leaves eight photos in `train`."
+    ),
+    "data/api_move_group": (
+        "Each [group](/api/dataset/#move_n_groups-group_by) is one folder, so moving one group "
+        "leaves ten training photos and puts two in validation."
+    ),
+    "data/api_birds": (
+        "[Removing classes](/api/dataset/#remove_classes) leaves eight photos without labels. "
+        "The [20% limit](/api/dataset/#rebalance_empty-max_empty_fraction) keeps just one of them "
+        "alongside the four labeled birds."
+    ),
+    "data/api_rename": (
+        "The mapping changes only the names. The printed [class table](/api/dataset/#classes) "
+        "still assigns IDs 0, 1 and 2 to `FROG`, `LIZARD` and `BIRD`."
+    ),
+    "data/balance": (
+        "Each photo contains one species. A [target](/api/dataset/#rebalance_classes-target) "
+        "of three photos per species leaves nine training photos."
+    ),
+    "data/tile": (
+        "Adjacent 256-pixel tiles [overlap](/api/dataset/#tile-overlap) by 64 pixels. "
+        "The status reads `pending export` because [export](/api/dataset/#export) writes the crops."
+    ),
+    "data/augment": (
+        "Keeping the [originals](/api/dataset/#augment-include_original) and one transformed copy per photo "
+        "gives 24 images. The box follows the bird across the horizontal flip."
+    ),
+    "data/export": (
+        "The new [YAML file](/api/dataset/#data_yaml) points to the training and validation splits. "
+        "[`assert_trainable`](/api/dataset/#assert_trainable) checks both splits with "
+        "[backend checks disabled](/api/dataset/#assert_trainable-backend). The final `True` confirms readiness."
+    ),
+    "data/formats": (
+        "The first path locates the polygon [YAML file](/api/dataset/#data_yaml). "
+        "The [mask directory](/api/dataset/#mask_dirs) contains the same frames’ foreground masks."
+    ),
+    "data/report": (
+        "The [comparison](/api/datasetcomparisonresult/) shows training falling from 12 to six photos "
+        "while validation gains six. Both totals are 12."
+    ),
+    "data/visualize": (
+        "[`visualize`](/api/dataset/#visualize) draws each bounding box and class name over its photo. "
+        "Check that each outline encloses the animal named above it."
+    ),
+    "data/inspect_samples": (
+        "The [filter](/api/dataset/#filter) keeps labeled training photos. "
+        "The fixed [seed](/api/dataset/#sample-seed) selects the same three each time. "
+        "The printed [classes](/api/dataset/#classes) identify the labels used in the preview."
+    ),
+    "data/api_add": (
+        "The two [samples](/api/dataset/#sample) share two photos. "
+        "[`add`](/api/dataset/#add) keeps each photo once, so the result contains four images."
+    ),
+    "data/api_task": (
+        "[`Task.parse`](/api/task/#parse) resolves `boxes` to `detect`. "
+        "The printed `True` confirms the loaded [task](/api/dataset/#task) matches."
+    ),
+    "data/synthetic": (
+        "Three clips of four frames give 12 images. With three [individuals](/api/synthetic/generate/#individuals) "
+        "per frame, the dataset contains 36 annotations. Yellow marks the head and cyan marks the tail."
+    ),
+    "external/download": (
+        "The download prepares four images per species. Opening the fixed directory confirms "
+        "both [splits](/api/dataset/#splits), `train` and `val`."
     ),
 }
 

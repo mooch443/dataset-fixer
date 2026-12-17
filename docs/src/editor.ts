@@ -1,8 +1,38 @@
-import { EditorView, keymap } from '@codemirror/view';
+import { Decoration, EditorView, keymap } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { python } from '@codemirror/lang-python';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
+import { autocompletion, type Completion, type CompletionContext } from '@codemirror/autocomplete';
+import { analyze, suggestions } from './code-api';
+
+function complete(context: CompletionContext) {
+  const word = context.matchBefore(/\w*/);
+  if (!word) return null;
+  if (!context.explicit && !word.text && !/[.(,]\s*$/.test(context.state.sliceDoc(0, context.pos))) return null;
+  const options: Completion[] = suggestions(context.state.doc.toString(), context.pos);
+  for (const option of options) {
+    if (!option.detail) continue;
+    option.apply = (view, {label}, from, to) => {
+      const header = 'from dataset_fixer import ' + label + '\n';
+      view.dispatch({
+        changes: [{from: 0, insert: header}, {from, to, insert: label}],
+        selection: {anchor: header.length + from + label.length},
+        userEvent: 'input.complete',
+      });
+    };
+  }
+  return options.length ? { from: word.from, options } : null;
+}
+
+const documentation = EditorView.decorations.compute(['doc'], state => {
+  const { marks } = analyze(state.doc.toString());
+  return Decoration.set(marks.map(({from, to, role, path}) => {
+    const attributes: Record<string, string> = { 'data-syntax': role };
+    if (path) attributes['data-api-path'] = path;
+    return Decoration.mark({ attributes }).range(from, to);
+  }));
+});
 
 const colors = HighlightStyle.define([
   { tag: tags.keyword, color: 'var(--keyword)' },
@@ -69,6 +99,7 @@ for (const block of document.querySelectorAll<HTMLElement>('.live')) {
     doc: original,
     extensions: [
       python(), syntaxHighlighting(colors), history(), EditorView.lineWrapping,
+      documentation, autocompletion({override: [complete], filterStrict: true}),
       keymap.of([...defaultKeymap, ...historyKeymap]),
       EditorView.contentAttributes.of({ 'aria-label': input.getAttribute('aria-label')! }),
     ],

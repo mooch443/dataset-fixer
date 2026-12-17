@@ -16,7 +16,9 @@ from dataset_fixer import synthetic
 scenes = synthetic.generate(individuals=12, clips=3, frames_per_clip=100)
 scenes.visualize(samples=6, columns=3)
 
-data = synthetic.identity(scenes, normalization="posture", bbox_jitter=0.05, workers=4)
+data = synthetic.identity(
+    scenes, normalization="posture", bbox_jitter=0.05, workers=4
+)
 data.visualize(samples=12, columns=4)
 ```
 
@@ -35,8 +37,11 @@ Scenes retain their correct visible annotations, including disconnected masks.
 
 ## Generation
 
+Simulate changes in weather and camera quality across six clips.
+
 ```python
 import albumentations as A
+from dataset_fixer import synthetic
 
 scenes = synthetic.generate(
     individuals=12,
@@ -48,9 +53,16 @@ scenes = synthetic.generate(
     individual_scale=1.0,
     patterns=("stripes", "dots", "stars"),
     neck_focus=0.0,
-    texture_noise={"pattern": 0.25, "fur": 0.18},
+    texture_noise={
+        "pattern": 0.25,
+        "fur": 0.18,
+    },
     backgrounds=("grass", "water"),
-    weather={"clouds": 0.25, "fog": 0.12, "speed": 1.0},
+    weather={
+        "clouds": 0.25,
+        "fog": 0.12,
+        "speed": 1.0,
+    },
     augmentations=[
         A.ChromaticAberration(
             primary_distortion_limit=0.01,
@@ -132,12 +144,21 @@ leave the frame more often, reducing the number of usable identity crops.
 
 ## Patterns and neck differences
 
+Make the animals easier to distinguish by their neck markings.
+
 ```python
+from dataset_fixer import synthetic
+
 scenes = synthetic.generate(
-    individuals=8, clips=2, frames_per_clip=100,
+    individuals=8,
+    clips=2,
+    frames_per_clip=100,
     patterns=("dots", "stars"),
     neck_focus=0.9,
-    texture_noise={"pattern": 0.25, "fur": 0.18},
+    texture_noise={
+        "pattern": 0.25,
+        "fur": 0.18,
+    },
     individual_scale=1.5,
 )
 ```
@@ -212,7 +233,10 @@ dna = scenes.manifest["synthetic"]["individuals"]
 gene_names = scenes.manifest["synthetic"]["gene_names"]
 
 more = synthetic.generate(
-    individuals=dna, clips=2, frames_per_clip=30, seed=123,
+    individuals=dna,
+    clips=2,
+    frames_per_clip=30,
+    seed=123,
 )
 ```
 
@@ -235,13 +259,15 @@ NumPy or Python random state is changed.
 
 ## Identity crops and training
 
+Extract a square crop for each visible individual and align the crops by posture.
+
 ```python
 data = synthetic.identity(
     scenes,
     normalization="posture",  # Or "none".
     bbox_jitter=0.05,
     context_fraction=0.15,
-    orientation_jitter=5.0,    # Degrees, only for posture normalization.
+    orientation_jitter=5.0,  # Degrees, only for posture normalization.
     size=128,
     destination="./synthetic-identities",
 )
@@ -267,8 +293,14 @@ from dataset_fixer import Dataset, id
 
 loaded = Dataset.open(data.location / "samples.jsonl", format="identity_manifest")
 split_data = loaded.split(
-    {"train": 0.5, "val": 0.25, "test": 0.25}, group_by="clip_id",
+    {
+        "train": 0.5,
+        "val": 0.25,
+        "test": 0.25,
+    },
+    group_by="clip_id",
 )
+
 closed = id.Protocol(split_data)
 # id.train(split_data) uses the existing training API.
 ```
@@ -281,10 +313,16 @@ does not silently add clips or replacement samples to satisfy a protocol.
 For development with uneven training diversity, limit coverage after splitting:
 
 ```python
-limited = split_data.limit_coverage({
-    "individual-0000": {"clips": 1, "tracklets_per_clip": 1},
-    "individual-0001": {"clips": 2},
-})
+limited = split_data.limit_coverage(
+    {
+        "individual-0000": {
+            "clips": 1,
+            "tracklets_per_clip": 1,
+        },
+        "individual-0001": {"clips": 2},
+    }
+)
+
 display(id.stats(limited, by=("identity_id", "split")))
 # Pass limited directly to id.train(...).
 ```
@@ -311,8 +349,12 @@ is cached, so rerunning the cell is safe. For a regular file and optional labels
 
 ```python
 scenes.export_video(
-    clip_id="clip-0000", fps=20,
-    destination="./clip-0000.mp4", annotations=True, show=False, overwrite=True,
+    clip_id="clip-0000",
+    fps=20,
+    destination="./clip-0000.mp4",
+    annotations=True,
+    show=False,
+    overwrite=True,
 )
 ```
 

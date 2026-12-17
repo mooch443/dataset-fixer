@@ -44,7 +44,13 @@ def checkpoint_metadata(path: Path, *, checkpoint: dict[str, Any] | None = None)
         import rfdetr
         factory = getattr(rfdetr, name)._model_config_class
         config = factory().model_dump()
-        config.update({key: value for key, value in args.items() if key in factory.model_fields})
+        for key, value in args.items():
+            # RF-DETR strips model_config from the best checkpoint. In its
+            # segmentation training args, num_select=None means use the variant default.
+            if key == "num_select" and value is None:
+                continue
+            if key in factory.model_fields:
+                config[key] = value
     # Legacy metadata may predate alignment of the fine-tuned prediction heads.
     state = saved.get("model") or {}
     if isinstance(state.get("_kp_active_mask"), torch.Tensor):

@@ -9,9 +9,11 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 ## Open the YAML file
 
-Open the [sample photos](/loading/open/#sample-data) by folder first. Pass the resulting [`data_yaml`](/api/dataset/#data_yaml) path back to [`Dataset.open`](/api/dataset/#open-location) to load the same images from their configuration file.
+Check which images your YOLO configuration points to.
 
 <Example name="data/sources" />
+
+Open the [sample photos](/loading/open/#sample-data) by folder first. Pass the resulting [`data_yaml`](/api/dataset/#data_yaml) path back to [`Dataset.open`](/api/dataset/#open-location) to load the same images from their configuration file.
 
 The [format](/api/dataset/#format) is `yolo`. The [image directories](/api/dataset/#image_dirs) show that `animals/data.yaml` points to `animals/train/images`. If a folder looks empty, check that the path printed here contains your photos.
 
@@ -29,9 +31,11 @@ The [format](/api/dataset/#format) is `yolo`. The [image directories](/api/datas
     <Figure name="data/segment" alt="Generated animals with separate instance outlines">Follow one outline to see which pixels belong together.</Figure>
   </TabItem>
   <TabItem label="Semantic segmentation">
-    The script generates labeled animals and [exports](/api/dataset/#export) one foreground mask per frame. It reopens the result and prints the [format](/api/dataset/#format) and [mask folders](/api/dataset/#mask_dirs).
+    Open a mask dataset to locate the foreground labels.
 
     <Example name="data/masks" />
+
+    The script generates labeled animals and [exports](/api/dataset/#export) one foreground mask per frame. It reopens the result and prints the [format](/api/dataset/#format) and [mask folders](/api/dataset/#mask_dirs).
     <Figure name="data/masks" alt="Foreground masks over two generated scenes">A foreground mask tells you where animals are, without distinguishing one animal from another.</Figure>
   </TabItem>
   <TabItem label="Pose">
@@ -45,9 +49,11 @@ The [format](/api/dataset/#format) is `yolo`. The [image directories](/api/datas
     <Figure name="data/polo" alt="Point locations and circles over simulated animals">The lime diamonds mark the centers of the circles.</Figure>
   </TabItem>
   <TabItem label="Identification">
-    [`synthetic.identity`](/api/synthetic/identity/) turns labeled scenes into crops of individual animals. Open the saved [identity manifest](/api/dataset/#open-format) and [reserve one clip](/api/dataset/#holdout) for testing. [`id.stats`](/api/id/stats/) counts the crops [by animal and split](/api/id/stats/#by).
+    Reserve a complete recording to test recognition on unseen frames.
 
     <Example name="data/identity" />
+
+    [`synthetic.identity`](/api/synthetic/identity/) turns labeled scenes into crops of individual animals. Open the saved [identity manifest](/api/dataset/#open-format) and [reserve one clip](/api/dataset/#holdout) for testing. [`id.stats`](/api/id/stats/) counts the crops [by animal and split](/api/id/stats/#by).
     <Figure name="data/crops" alt="Three individual crops held out for testing">All three crops come from the reserved clip, clip-0002.</Figure>
   </TabItem>
 </Tabs>

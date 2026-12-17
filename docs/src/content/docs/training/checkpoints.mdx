@@ -11,15 +11,17 @@ The complete script trains a small detector and prints three paths from its [`Tr
 
 <Example name="models/checkpoints" />
 
-- [`result.best_weights`](/api/trainingresult/#best_weights) points to the checkpoint selected for predictions. You can also use those weights to start a new run.
+- [`result.best_weights`](/api/trainingresult/#best_weights) points to the checkpoint selected for predictions. You can also [fine-tune an existing model](/training/train/#fine-tune-an-existing-model) with these weights.
 - [`result.resumable_checkpoint`](/api/trainingresult/#resumable_checkpoint) points to the file you need to continue training. It includes the optimizer state from the last saved epoch.
 - [`result.bundle.path`](/api/bundle/bundle/#path) points to the ZIP that packages the model. [Inspect the archive and reopen it](/inference/models/#open-a-saved-bundle), or set up [Google Drive backups](/integrations/wandb/#google-drive-backups).
 
 ## Package a single checkpoint
 
-To share just the selected weights, [create a bundle](/api/bundle/create/) from a [loaded model](/inference/models/). The complete script trains a detector and uses [`result.model`](/api/trainingresult/#model). You can also start with `Model("local.pt")` and use the matching dataset, task and [input geometry](/api/model/#geometry).
+Package the best weights for someone who only needs to make predictions.
 
 <Example name="models/bundle" />
+
+To share just the selected weights, [create a bundle](/api/bundle/create/) from a [loaded model](/inference/models/). The complete script trains a detector and uses [`result.model`](/api/trainingresult/#model). You can also start with `Model("local.pt")` and use the matching dataset, task and [input geometry](/api/model/#geometry).
 
 Check [`archive.files`](/api/bundle/bundle/#files) for the manifest and `weights/best.pt`. Compare [`archive.sha256`](/api/bundle/bundle/#sha256) before and after a transfer to verify the copy. This smaller ZIP omits the optimizer state.
 

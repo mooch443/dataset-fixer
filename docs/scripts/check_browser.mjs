@@ -23,7 +23,7 @@ const server = createServer(async (req, res) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const url = `http://127.0.0.1:${server.address().port}`;
 const expected = {
-  open: /detect[\s\S]*0: 'frog', 1: 'lizard', 2: 'bird'[\s\S]*'train'/,
+  open: /detect[\s\S]*0: 'frog',\s+1: 'lizard',\s+2: 'bird'[\s\S]*'train'/,
   visualize: /^Done$/,
   validate: /Validation passed\s+Skipped 0\s+Fixed 0/,
   split: /'bird-a' train 2 images[\s\S]*'lizard-b' val 2 images/,
@@ -31,7 +31,7 @@ const expected = {
   dry_run: /Dry run complete/,
   api_add: /images: 4 /,
   api_task: /Ready for box detection True/,
-  api_rename: /FROG.*LIZARD.*BIRD/,
+  api_rename: /FROG.*LIZARD.*BIRD/s,
   api_move_class: /test\s+4/,
   api_move_group: /val\s+2/,
   balance: /images: 9 /,
@@ -58,6 +58,10 @@ try {
   const gitUrl = `git+https://github.com/mooch443/dataset-fixer.git@${ref}`;
   for (const path of ['/', '/start/', '/training/train/']) {
     await page.goto(url + path);
+    if (path === '/' || path === '/start/') {
+      const index = page.locator('main a[href="/llms.txt"]').filter({hasText: 'llms.txt'});
+      assert(await index.isVisible(), `Missing visible Markdown index on ${path}`);
+    }
     const commands = await page.locator('main pre code').evaluateAll(nodes =>
       nodes.map(node => node.textContent).filter(text => text.startsWith('pip install ')));
     const expected = [`pip install ${gitUrl}`];
@@ -68,6 +72,8 @@ try {
     assert.deepEqual(commands.sort(), expected.sort(), `Install commands on ${path}`);
   }
   for (const [path, name, pattern] of [
+    ['/training/train/', 'models/fine_tune_files', /result\.bundle\.path[\s\S]*weights="animals-model.zip"[\s\S]*adapted\.bundle\.path/],
+    ['/training/train/', 'models/fine_tune', /result = df\.train\([\s\S]*base = result\.bundle\.path[\s\S]*weights=base/],
     ['/inference/models/', 'models/local', /from dataset_fixer import Model\s+model = Model\("local.pt"\)/],
     ['/inference/models/', 'models/reopen', /Model\("animals-model.zip"\)/],
     ['/inference/predict/', 'models/reference', /task = "segment"[\s\S]*reference = dataset.export/],
@@ -91,8 +97,13 @@ try {
       await direct.click();
       await direct.filter({hasText:'Copied ✓'}).waitFor();
       const code = await page.evaluate(() => navigator.clipboard.readText());
-      assert.match(code, /from dataset_fixer import .*Model/);
-      assert.doesNotMatch(code, /TrainingSession/);
+      if (name === 'models/fine_tune_files') {
+        assert.match(code, /import dataset_fixer as df[\s\S]*df\.Dataset\.open\("dataset"\)[\s\S]*with df\.TrainingSession\(\) as session:[\s\S]*df\.train\([\s\S]*weights="animals-model.zip"[\s\S]*session=session/);
+        assert.doesNotMatch(code, /synthetic\.generate/);
+      } else {
+        assert.match(code, /from dataset_fixer import .*Model/);
+        assert.doesNotMatch(code, /TrainingSession/);
+      }
     }
     await card.locator('[data-copy-script]').click();
     await card.locator('[data-copy-script]').filter({hasText:'Copied ✓'}).waitFor();
@@ -101,8 +112,24 @@ try {
     assert.equal(await card.locator('details pre code').textContent(), script);
   }
   console.log('Verified model source syntax and independent guide and API copies against downloads.');
+  await page.goto(url + '/api/');
+  const symbolLinks = scope => page.locator(scope).evaluateAll(links =>
+    links.map(link => [link.textContent.trim(), link.dataset.apiKind]));
+  const menu = await symbolLinks('.sidebar-content a[href^="/api/"]:not([href="/api/"])');
+  assert.deepEqual(await symbolLinks('main tbody td:first-child a'), menu);
+  assert.deepEqual([...new Set(menu.map(([, kind]) => kind))], ['Class', 'Function', 'Type alias']);
+  for (const kind of ['Class', 'Function', 'Type alias']) {
+    const names = menu.filter(([, type]) => type === kind).map(([name]) => name.toLowerCase());
+    assert.deepEqual(names, [...names].sort());
+    assert(!names.includes('__version__'));
+  }
+  const badge = locator => locator.evaluate(el => getComputedStyle(el, '::before').content);
+  assert.match(await badge(page.locator('main a[href="/api/train/"]').first()), /ƒ/);
   await page.goto(url + '/loading/open/');
+  assert.match(await badge(page.locator('main a[href="/api/dataset/"]').first()), /C/);
+  assert.match(await badge(page.locator('main a[href="/api/dataset/#open"]').first()), /ƒ/);
   const location = page.locator('main a[href="/api/dataset/#open-location"]').first();
+  assert.equal(await location.getAttribute('data-api-kind'), null);
   const tip = page.getByRole('tooltip');
   await location.hover();
   await tip.waitFor();
@@ -119,8 +146,73 @@ try {
   assert.match(await tip.innerText(), /location: str \| Path/);
   await page.keyboard.press('Enter');
   await page.waitForURL(url + '/api/dataset/#open-location');
+  assert.match(await badge(page.locator('.sidebar-content a[href="/api/dataset/"] > span')), /C/);
+  const parameters = page.locator('details').filter({ has: page.locator('#open-location') });
+  await page.locator('#open-location').waitFor({ state: 'visible' });
+  assert.equal(await parameters.locator('summary').innerText(), 'Parameters (15)');
+  await parameters.locator('summary').click();
+  assert.equal(await page.locator('#open-location').isVisible(), false);
   assert.equal(downloads, 0, 'Reading API previews should not load Python');
   console.log('Verified API previews on hover and keyboard focus, dismissal and deep linking.');
+  const color = element => element.evaluate(el => getComputedStyle(el).color);
+  await page.goto(url + '/api/dataset/#location');
+  const field = page.locator('#location');
+  await field.waitFor({state: 'visible'});
+  const type = field.locator('..').locator('[data-syntax="Class"]').first();
+  assert.equal(await type.textContent(), 'Path');
+  assert.notEqual(await color(field.locator('code')), await color(type));
+  const width = await field.evaluate(el => el.closest('td').clientWidth / el.closest('table').clientWidth);
+  assert(width > .32 && width < .38, 'Expected a wider name column');
+
+  async function checkTip(container, path, pattern) {
+    const token = container.locator(`[data-syntax][data-api-path="${path}"]`).first();
+    await token.hover();
+    await tip.waitFor();
+    assert.match(await tip.innerText(), pattern);
+    await page.keyboard.press('Escape');
+    await tip.waitFor({state:'hidden'});
+  }
+
+  await page.goto(url + '/integrations/wandb/');
+  const offline = page.locator('[data-example="models/wandb_offline"]');
+  await checkTip(offline.locator('.operation'), '/api/wandb/configure/', /wandb\.configure/);
+  await offline.locator('summary').click();
+  await checkTip(offline.locator('details'), '/api/trainingconfig/#epochs', /epochs: int/);
+  await checkTip(offline.locator('details'), '/api/train/#config', /Parameter · train/);
+
+  await page.goto(url + '/loading/validation/');
+  const live = page.locator('[data-example="data/validate"]');
+  await checkTip(live, '/api/dataset/', /Class[\s\S]*Dataset/);
+  await checkTip(live, '/api/dataset/#open', /Method[\s\S]*Dataset\.open/);
+  await checkTip(live, '/api/dataset/#open-deep', /deep: bool = False/);
+  const input = live.locator('.cm-content');
+  const choices = page.locator('.cm-tooltip-autocomplete .cm-completionLabel');
+  async function edit(text) {
+    await input.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText(text);
+    await page.keyboard.press('Control+Space');
+    await choices.first().waitFor();
+  }
+  await edit('from dataset_fixer import Dat');
+  assert((await choices.allTextContents()).every(name => name.startsWith('Dat')));
+  await edit('import dataset_fixer as df\nx = df.Dataset.open("animals", deep=True, ');
+  const names = await choices.allTextContents();
+  assert(names.includes('workers') && !names.includes('deep') && !names.includes('location'));
+  await page.keyboard.type('wor');
+  await choices.filter({hasText:'workers'}).waitFor();
+  await page.keyboard.press('Enter');
+  assert.match(await input.innerText(), /workers=$/);
+  await checkTip(live, '/api/dataset/#open-workers', /workers: int = 8/);
+  await edit('import dataset_fixer as df\ndf.train(dataset, config=df.TrainingConfig(ep');
+  assert.deepEqual(await choices.allTextContents(), ['epochs']);
+  await edit('model = Mod');
+  await choices.filter({hasText:/^Model$/}).click();
+  assert.match(await input.innerText(), /from dataset_fixer import Model\s+model = Model/);
+  await live.locator('[data-reset]').click();
+  assert.equal(downloads, 0, 'Code documentation and completion must work before loading Python');
+  console.log('Verified code tooltips, type colors, table widths and dataset-fixer completions.');
+
   // Check every distinct live program in the built pages, including the homepage.
   const cases = new Map();
   for await (const file of glob('**/index.html', {cwd: root})) {

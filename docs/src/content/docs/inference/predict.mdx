@@ -7,9 +7,9 @@ import Figure from '../../../components/Figure.astro';
 import Example from '../../../components/Example.astro';
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-Open a [model bundle](/api/model/#init-source) and a [dataset folder](/api/dataset/#open-location) that contains a validation split. Replace the two paths with your own, or use **Copy sample script** to prepare both inputs from four short clips.
-
 ## Predict a validation split
+
+Open a [model bundle](/api/model/#init-source) and a [dataset folder](/api/dataset/#open-location) that contains a validation split. Replace the two paths with your own, or use **Copy sample script** to prepare both inputs from four short clips.
 
 <Example name="models/predict_files" />
 
@@ -17,9 +17,15 @@ Open a [model bundle](/api/model/#init-source) and a [dataset folder](/api/datas
 
 The first line reports six images from [`predictions.summary()`](/api/predictionresult/#summary). The [objects](/api/imageprediction/#objects) in the first frame appear below it. The `predictions` total [counts](/api/imageprediction/#count) detected objects for boxes and poses, or foreground pixels for semantic masks.
 
-The same prediction call works for detection, segmentation and pose. [Point localization](/training/train/#point-localization) uses the POLO fork. For instance segmentation, [`dataset.export`](/api/dataset/#export) uses [`format="semantic_masks"`](/api/dataset/#export-format) to create reference masks for [plotting](/plotting/predictions/) and [calibration](/inference/calibrate/).
+The same prediction call works for detection, segmentation and pose. [Point localization](/training/train/#point-localization) uses the POLO fork.
+
+## Create reference masks
+
+For instance segmentation, compare the predicted foreground with a mask made from the labels.
 
 <Example name="models/reference" />
+
+[`dataset.export`](/api/dataset/#export) uses [`format="semantic_masks"`](/api/dataset/#export-format) to create reference masks for [plotting](/plotting/predictions/) and [calibration](/inference/calibrate/). The count shows how many validation frames have predictions to compare.
 
 ## Interpret a result
 

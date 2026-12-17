@@ -8,6 +8,15 @@
 .sl-markdown-content figcaption { font-size:.88rem; color:var(--sl-color-gray-2); }
 .sl-markdown-content table { font-size:.94rem; }
 .sl-markdown-content td { vertical-align:top; }
+.sl-markdown-content .parameter-info {
+  display:inline-block; margin-top:.3rem; font-size:.88rem; color:var(--sl-color-gray-2);
+}
+@media (min-width: 36.01rem) {
+  .sl-markdown-content table:has(th:nth-child(2):last-child) {
+    display:table; table-layout:fixed; width:100%; overflow-wrap:anywhere;
+  }
+  .sl-markdown-content table:has(th:nth-child(2):last-child) th:first-child { width:35%; }
+}
 .sl-markdown-content :is(h2,h3) { line-height:1.32; }
 /* Keep the selected task visible even if it was chosen on another page. */
 starlight-tabs .tablist-wrapper { container-type:inline-size; }
@@ -34,6 +43,7 @@ starlight-tabs .tablist-wrapper li.tab a[role=tab]:focus-visible {
   }
 }
 @media (max-width: 32rem) {
+  h1[data-api-kind] { font-size:clamp(1.45rem, 6vw, 2rem); }
   .site-title { font-size:1.02rem; }
   .site-title img { width:1.5rem; }
   .sl-markdown-content :is(td, th) { padding-inline:.45rem; }
@@ -50,12 +60,14 @@ starlight-tabs .tablist-wrapper li.tab a[role=tab]:focus-visible {
 .sl-markdown-content .example-actions p + p { color:var(--sl-color-gray-2); }
 .sl-markdown-content td span[id] a { text-decoration:none; }
 .sl-markdown-content td span[id] a:hover { text-decoration:underline; }
-/* On phones put each parameter name above its description. */
+/* On phones put each parameter or symbol above its description. */
 @media (max-width: 36rem) {
-  .sl-markdown-content table:has(td span[id]) :is(tbody,tr,td) { display:block; width:100%; }
-  .sl-markdown-content table:has(td span[id]) thead { display:none; }
-  .sl-markdown-content table:has(td span[id]) td:first-child { border-bottom:0; padding-bottom:.1rem; }
-  .sl-markdown-content table:has(td span[id]) td + td { padding-top:.1rem; }
+  .sl-markdown-content table:has(td span[id], td:first-child > a[data-api-kind]) {
+    & :is(tbody,tr,td) { display:block; width:100%; }
+    & thead { display:none; }
+    & td:first-child { border-bottom:0; padding-bottom:.1rem; }
+    & td + td { padding-top:.1rem; }
+  }
 }
 
 /* Top-level links have the same emphasis as expandable documentation sections. */
@@ -67,6 +79,78 @@ starlight-tabs .tablist-wrapper li.tab a[role=tab]:focus-visible {
   color:var(--sl-color-text-accent);
 }
 
+/* Symbol badges stay out of copied Python names and search results. */
+[data-api-kind="Class"] { --symbol:"C"; --symbol-color:var(--sl-color-text-accent); }
+[data-api-kind="Function"], [data-api-kind="Method"] {
+  --symbol:"ƒ"; --symbol-color:var(--sl-color-green-high);
+}
+[data-api-kind="Type alias"] { --symbol:"T"; --symbol-color:var(--sl-color-blue-high); }
+/* Terminal reserves the sidebar link's ::before for the active-page marker. */
+:where(main, #api-preview) [data-api-kind]::before,
+.sidebar-content [data-api-kind] > span::before {
+  content:var(--symbol) / "";
+  user-select:none;
+  -webkit-user-select:none;
+  text-decoration:none;
+  display:inline-grid;
+  flex:none;
+  place-items:center;
+  vertical-align:.07em;
+  margin-inline-end:.42em;
+  width:1.35em; height:1.35em;
+  font:700 .77em/1 var(--sl-font-mono);
+  color:var(--symbol-color);
+  border:1px solid color-mix(in srgb, currentColor 50%, transparent);
+  border-radius:.3em;
+  background:color-mix(in srgb, currentColor 8%, transparent);
+}
+.sl-markdown-content a[data-api-kind], .sidebar-content [data-api-kind] > span {
+  display:inline-flex; align-items:baseline; max-width:100%; overflow-wrap:anywhere;
+}
+:is(h1,h3)[data-api-kind]::before { font-size:.62em; vertical-align:.14em; }
+
+/* Underlines on a link propagate to its generated badge in some browsers. */
+.sl-markdown-content a[data-api-kind],
+.sidebar-content a[data-api-kind],
+a:has(> .link-title[data-api-kind]) { text-decoration:none; }
+
+:root {
+  --api-type:#76e3d4;
+  --api-call:#a2cfff;
+  --api-name:#f2c0fe;
+  --api-string:#b8df9c;
+  --api-value:#ffb779;
+}
+:root[data-theme=light] {
+  --api-type:#00665f;
+  --api-call:#144d98;
+  --api-name:#702788;
+  --api-string:#346511;
+  --api-value:#964010;
+}
+[data-syntax="Class"], [data-syntax="Type alias"], [data-syntax="None"] {
+  color:var(--api-type) !important;
+}
+:is([data-syntax="Method"], [data-syntax="Function"]) { color:var(--api-call) !important; }
+[data-syntax="parameter"], .sl-markdown-content td:first-child span[id] code { color:var(--api-name); }
+[data-syntax="Boolean"], [data-syntax="Number"] { color:var(--api-value); }
+[data-syntax="String"] { color:var(--api-string); }
+[data-syntax="Comment"] { color:var(--sl-color-gray-3); font-style:italic; }
+[data-api-path][data-syntax]:is(:hover, :focus-visible) {
+  background:color-mix(in srgb, currentColor 14%, transparent); border-radius:.18em; cursor:help;
+}
+.cm-editor .cm-tooltip-autocomplete {
+  color:var(--sl-color-white); background:var(--sl-color-bg-sidebar);
+  border:1px solid var(--sl-color-gray-4); border-radius:.38rem;
+}
+.cm-editor .cm-tooltip-autocomplete ul li { padding:.18rem .55rem; }
+.cm-editor .cm-completionMatchedText { font-weight:700; text-decoration:none; }
+.cm-editor .cm-tooltip-autocomplete ul li[aria-selected] {
+  color:var(--sl-color-white); background:var(--sl-color-accent-low);
+}
+.cm-editor .cm-completionIcon-class { color:var(--api-type); }
+.cm-editor .cm-completionIcon-property { color:var(--api-name); }
+
 #api-preview {
   position:fixed; z-index:100; width:min(25rem, calc(100vw - 1.5rem));
   max-height:calc(100vh - 1.5rem); overflow:auto; overflow-wrap:anywhere;
@@ -75,7 +159,7 @@ starlight-tabs .tablist-wrapper li.tab a[role=tab]:focus-visible {
   box-shadow:0 .4rem 1.5rem #0003; font-size:.9rem; line-height:1.55;
 }
 #api-preview > div { color:var(--sl-color-text-accent); font-weight:600; font-size:.82rem; }
-#api-preview > code { display:block; font-size:.94rem; color:var(--sl-color-white); margin-top:.22rem; }
+#api-preview > code { display:block; white-space:pre-wrap; font-size:.94rem; color:var(--sl-color-white); margin-top:.22rem; }
 #api-preview p { margin:.55rem 0 0; }
 #api-preview p:empty { display:none; }
 #api-preview p code { color:var(--sl-color-white); font-size:.88em; }

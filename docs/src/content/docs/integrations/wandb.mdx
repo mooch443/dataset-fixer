@@ -9,11 +9,11 @@ Use [Weights & Biases (CoreWeave)](https://site.wandb.ai/experiment-tracking/) t
 
 ## Log an offline experiment
 
-This script trains a detector on two synthetic clips and predicts on two more. Record which backend handled the task and how many images were in the validation set.
+Record the model, task and validation set size so you can compare experiments offline.
 
 <Example name="models/wandb_offline" />
 
-[`reporting.configure`](/api/wandb/configure/) writes the run configuration. `run.log` records six images from the two held-out clips. With `mode="offline"` you can inspect the run files in the local `wandb` folder.
+[`reporting.configure`](/api/wandb/configure/) records the [model family](/api/model/#kind) and [prediction task](/api/predictionresult/#task) in the run configuration. `run.log` records the size of the validation set, six images from two held-out clips. With `mode="offline"` you can inspect the run files in the local `wandb` folder.
 
 ## Track a training run
 
@@ -35,14 +35,16 @@ Offline, [`published.uploaded`](/api/bundle/bundle/#uploaded) stays false and th
 
 Copy the URL of a run with a saved model. For `https://wandb.ai/team/project/runs/run123`, the last component is the run ID. Replace `team`, `project` and `run123` with the values from your URL.
 
-In the [loading example](/inference/models/), use `Model("wandb:team/project/run123")` or `Model("https://wandb.ai/team/project/runs/run123")`. The [`source`](/api/model/#init-source) selects the weights to download. If the run contains several bundles, choose one with [`Model.load_many`](/api/model/#load_many) and `{"source": "wandb:team/project/run123", "run_file": "animals-model.zip"}`.
+In the [loading example](/inference/models/), use `Model("wandb:team/project/run123")` or `Model("https://wandb.ai/team/project/runs/run123")`. The [`source`](/api/model/#init-source) selects the weights to download. If the run contains several bundles, choose one with [`Model.load_many`](/api/model/#load_many) by setting `source` to `"wandb:team/project/run123"` and `run_file` to the bundle name, such as `"animals-model.zip"`.
 
 ## Google Drive backups
 
 `gdrive:` starts at the root of your mounted or synced My Drive. In Colab, mount Drive at `/content/drive` so that `/content/drive/MyDrive` exists. On a desktop, set `DATASET_FIXER_GDRIVE_DIR` to your local sync folder.
 
-The complete script creates a private `MyDrive` folder for this example. It trains a detector, then starts a second run from its [best weights](/api/trainingresult/#best_weights). [`backup_dir`](/api/checkpointconfig/#backup_dir) sets the parent folder. The [run directory](/api/trainingconfig/#output_dir) supplies the name `field-test`.
+Try a backup and restore in a temporary folder before using your own Drive.
 
 <Example name="models/drive_backup" />
+
+The complete script creates a private `MyDrive` folder for this example. It trains a detector, then starts a second run from its [best weights](/api/trainingresult/#best_weights). [`backup_dir`](/api/checkpointconfig/#backup_dir) sets the parent folder. The [run directory](/api/trainingconfig/#output_dir) supplies the name `field-test`.
 
 The first line of output compares the [verified backup digest](/api/trainingresult/#copied_digest) to the [local ZIP checksum](/api/bundle/bundle/#sha256). The second identifies the model loaded from `MyDrive/backups/field-test/model.zip`. For a real backup, remove the sample folder setup and choose a unique run directory for each experiment.
