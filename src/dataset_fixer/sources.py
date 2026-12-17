@@ -1,3 +1,8 @@
+# dataset-fixer
+# Copyright (c) 2026 Tristan Walter
+# SPDX-License-Identifier: AGPL-3.0-only
+# See ADDITIONAL-TERMS.txt for the terms under section 7.
+
 """Internal, content-addressed source caching and archive extraction.
 
 Dataset and model APIs use the same resolver. DATASET_FIXER_CACHE_DIR optionally

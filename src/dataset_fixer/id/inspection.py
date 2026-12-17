@@ -1,3 +1,8 @@
+# dataset-fixer
+# Copyright (c) 2026 Tristan Walter
+# SPDX-License-Identifier: AGPL-3.0-only
+# See ADDITIONAL-TERMS.txt for the terms under section 7.
+
 """Identity inspection prepared for the existing tabular and image renderers."""
 from pathlib import Path
 

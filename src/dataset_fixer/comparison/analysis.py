@@ -1,3 +1,8 @@
+# dataset-fixer
+# Copyright (c) 2026 Tristan Walter
+# SPDX-License-Identifier: AGPL-3.0-only
+# See ADDITIONAL-TERMS.txt for the terms under section 7.
+
 """Shared report analyses for native and semantic comparisons."""
 
 from __future__ import annotations

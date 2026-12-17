@@ -1,3 +1,8 @@
+# dataset-fixer
+# Copyright (c) 2026 Tristan Walter
+# SPDX-License-Identifier: AGPL-3.0-only
+# See ADDITIONAL-TERMS.txt for the terms under section 7.
+
 """Seeded population and trajectory state, independent of rendering and storage."""
 from __future__ import annotations
 

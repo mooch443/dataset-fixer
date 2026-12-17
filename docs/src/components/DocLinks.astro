@@ -1,6 +1,7 @@
 ---
 import EditLink from '@astrojs/starlight/components/EditLink.astro';
 import { markdownPath } from '../markdown-path';
+import release from '../../.generated/release.json';
 const markdown = markdownPath(Astro.url);
 ---
 <EditLink />
@@ -8,6 +9,9 @@ const markdown = markdownPath(Astro.url);
   {markdown && <a href={markdown} rel="alternate" type="text/markdown">View as Markdown</a>}
   <a href="/llms.txt">Agent index</a>
   <a href="/llms-full.txt">Full documentation (text)</a>
+  <a href="/python/LICENSE.txt">License</a>
+  {release.hasAdditionalTerms && <a href="/python/ADDITIONAL-TERMS.txt">Additional terms</a>}
+  <a href="/python/THIRD-PARTY.txt">Third-party notices</a>
 </nav>
 <script>
   import '../api-preview';

@@ -47,6 +47,9 @@ export function directory(entries: Page[]) {
   }
   rows.push('', '## Optional', '',
     `- [All pages in one file](${new URL('/llms-full.txt', site)})`,
+    `- [${release.hasAdditionalTerms ? 'AGPL-3.0-only' : 'MIT'} license](${new URL('/python/LICENSE.txt', site)})`,
+    ...(release.hasAdditionalTerms ? [`- [Section 7 terms](${new URL('/python/ADDITIONAL-TERMS.txt', site)})`] : []),
+    `- [Third-party notices](${new URL('/python/THIRD-PARTY.txt', site)})`,
     `- [Source code](https://github.com/mooch443/dataset-fixer/tree/${release.revision})`,
     `- [Contributing with agents](https://github.com/mooch443/dataset-fixer/blob/${release.revision}/AGENTS.md)`);
   return new Response(rows.join('\n') + '\n');

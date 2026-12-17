@@ -1,3 +1,8 @@
+# dataset-fixer
+# Copyright (c) 2026 Tristan Walter
+# SPDX-License-Identifier: AGPL-3.0-only
+# See ADDITIONAL-TERMS.txt for the terms under section 7.
+
 """Small, reproducible multi-individual simulations returning ordinary Datasets.
 
 ``generate`` makes annotated scenes; ``identity`` extracts imperfect detections.

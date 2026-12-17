@@ -1,0 +1,35 @@
+dataset-fixer
+Copyright (c) 2026 Tristan Walter
+
+The following terms supplement version 3 of the GNU Affero General Public
+License (AGPL-3.0-only) under section 7. They apply to the original
+dataset-fixer material in source files that refer to this notice. Third-party
+material remains subject to its own license.
+
+Attribution (section 7(b))
+
+Preserve the following attribution in the covered material and in any
+Appropriate Legal Notices displayed by works containing that material.
+
+    dataset-fixer
+    Copyright (c) 2026 Tristan Walter
+
+You may add attribution for your own contributions alongside this notice.
+
+Origin and modifications (section 7(c))
+
+Do not misrepresent the origin of the covered material or claim that you
+wrote the original dataset-fixer software. Clearly identify modified versions
+as modified and distinguish them from official dataset-fixer releases.
+Do not present a fork as an official release or falsely imply endorsement
+by the original author.
+
+Project name and logo (section 7(e))
+
+No rights under trademark law are granted to use the dataset-fixer name
+or logo. This does not limit truthful attribution or other uses permitted
+by applicable law.
+
+These terms do not require a new user interface or a particular product
+name. The rights to modify, redistribute and sell copies under the AGPL
+remain in effect. See LICENSE for the complete AGPL text.

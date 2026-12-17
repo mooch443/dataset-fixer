@@ -1,6 +1,7 @@
 # Repository agent notes
 
 - Work directly on `main` and push framework commits to `origin/main` when the user asks. Do not stage notebook files unless the user explicitly includes them.
+- Keep the framework's copyright, AGPL-3.0-only identifier and [section 7 notice](ADDITIONAL-TERMS.txt) on every authored Python module in `src/dataset_fixer`. Copy the header from a neighboring module when creating one. Preserve separate third-party licenses and attribution.
 - Keep checks that read or execute repository notebooks opt-in with `@pytest.mark.notebook`. Run them only when requested with `python -m pytest -m notebook`. Framework behavior and documentation examples remain part of the regular checks.
 - GitHub credentials may be unavailable only because a command is sandboxed. If `gh auth status`, `git push`, or another GitHub operation reports missing or invalid credentials in the sandbox, retry that operation with privilege escalation before asking the user to reauthenticate.
 - Never edit a notebook (`.ipynb`) the user is actively working on, including to revert an earlier change. Instead, describe the exact cell and replacement content for the user to apply. Modify such a notebook only when the user explicitly authorizes the exact edit.

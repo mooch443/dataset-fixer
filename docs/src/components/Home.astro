@@ -7,7 +7,7 @@ import release from '../../.generated/release.json';
     <div class="meta">Python ≥ 3.11 <span>/</span>
       {release.ref !== release.revision && `${release.ref} · `}
       <a href={`https://github.com/mooch443/dataset-fixer/tree/${release.revision}`}>{release.revision.startsWith('v') ? release.revision : release.revision.slice(0, 7)}</a>
-      <span>/</span> MIT</div>
+      <span>/</span> <a href="/python/LICENSE.txt">{release.hasAdditionalTerms ? 'AGPL-3.0' : 'MIT'}</a></div>
     <h1 id="_top" data-page-title>dataset-fixer</h1>
     <p>Validate, transform and compare computer vision datasets. Trace every crop back to its source.</p>
     <Install />

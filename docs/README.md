@@ -40,6 +40,8 @@ To reproduce one training case use `python docs/check_models.py --family rfdetr 
 
 To prepare a release, update the tag at the end of the [quickstart install command](../README.md#quickstart). The site uses that tag for installation, source links and browser Python before publication. Push the matching tag before uploading the site so readers can install it. Once the tag exists, the build resolves its exact commit and shows it alongside the version. Later commits with framework changes get their own commit pin until you set the next release tag. To build for a historical checkout, set `DATASET_FIXER_SRC` to that checkout's absolute `src` directory. For local native verification, also install that checkout's extras in the test environment.
 
+Publish the entire generated `python/` directory. It includes the browser source ZIP, license files from the selected revision, third-party notices and about 116 MiB of library sources. Running an example only downloads the runtime and example files it needs.
+
 ## Publish to Netcup
 
 1. Create `fixer.potoo.dev` in the hosting panel and give it a dedicated [document root](https://www.netcup.com/en/helpcenter/documentation/web-hosting/hosting-settings), for example `/fixer.potoo.dev` relative to the webhosting account. On a self-managed server the equivalent is `/var/www/fixer.potoo.dev`. Keep other domains in separate folders.

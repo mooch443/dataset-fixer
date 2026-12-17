@@ -1,3 +1,8 @@
+# dataset-fixer
+# Copyright (c) 2026 Tristan Walter
+# SPDX-License-Identifier: AGPL-3.0-only
+# See ADDITIONAL-TERMS.txt for the terms under section 7.
+
 """Cross-clip texture correspondences and measured identity-margin effects.
 
 OpenCV proposes local correspondences; Captum measures model sensitivity. Neither

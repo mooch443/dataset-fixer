@@ -4,8 +4,10 @@ import json
 from pathlib import Path
 import re
 from urllib.parse import urlsplit
+from zipfile import ZipFile
 
 from check_links import HOST, OUTPUT, Page
+from prepare import SRC
 
 DOCS = Path(__file__).resolve().parents[1]
 CONTENT = DOCS / "src/content/docs"
@@ -34,6 +36,26 @@ def check_links(path, text):
             raise ValueError(f"{path}: missing target {link}")
 
 
+def check_license(index):
+    # Historical builds use the license from the framework revision under test.
+    public = OUTPUT / "python"
+    terms = SRC.parent / "ADDITIONAL-TERMS.txt"
+    if terms.is_file() != (public / terms.name).exists():
+        raise ValueError("Section 7 terms differ from the selected release")
+    with ZipFile(public / "dataset-fixer.zip") as archive:
+        for path in (SRC.parent / "LICENSE", terms):
+            member = f"dataset_fixer/{path.name}"
+            if not path.exists():
+                if member in archive.namelist():
+                    raise ValueError(f"Unexpected {member} in the browser archive")
+                continue
+            name = path.with_suffix(".txt").name
+            if not (path.read_bytes() == (public / name).read_bytes() == archive.read(member)):
+                raise ValueError(f"Stale {name} in the site or browser archive")
+            if f"{BASE}python/{name}" not in index:
+                raise ValueError(f"Missing {name} in the documentation index")
+
+
 def main():
     index = (OUTPUT / "llms.txt").read_text(encoding="utf-8")
     full = (OUTPUT / "llms-full.txt").read_text(encoding="utf-8")
@@ -42,6 +64,7 @@ def main():
         raise ValueError("Missing or stale llms.txt introduction")
     check_links("llms.txt", index)
     check_links("llms-full.txt", full)
+    check_license(index)
     seen = set()
     for source in CONTENT.rglob("*.md*"):
         route = source.relative_to(CONTENT).with_suffix("")

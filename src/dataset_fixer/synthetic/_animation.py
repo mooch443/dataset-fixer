@@ -1,3 +1,8 @@
+# dataset-fixer
+# Copyright (c) 2026 Tristan Walter
+# SPDX-License-Identifier: AGPL-3.0-only
+# See ADDITIONAL-TERMS.txt for the terms under section 7.
+
 """Planar planted-foot gait and analytic two-bone IK, evaluated before rendering.
 
 The support/swing cycle is driven by distance travelled, not wall-clock time.

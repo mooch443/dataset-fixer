@@ -1,3 +1,8 @@
+# dataset-fixer
+# Copyright (c) 2026 Tristan Walter
+# SPDX-License-Identifier: AGPL-3.0-only
+# See ADDITIONAL-TERMS.txt for the terms under section 7.
+
 """In-process nnU-Net v2 inference for SAHI tiles.
 
 This engine replaces one ``nnUNetv2_predict_from_modelfolder`` subprocess per

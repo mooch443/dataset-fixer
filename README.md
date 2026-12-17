@@ -2,7 +2,7 @@
 
 [![Documentation](https://github.com/mooch443/dataset-fixer/actions/workflows/docs.yml/badge.svg)](https://github.com/mooch443/dataset-fixer/actions/workflows/docs.yml)
 [![CI](https://github.com/mooch443/dataset-fixer/actions/workflows/ci.yml/badge.svg)](https://github.com/mooch443/dataset-fixer/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](#license)
 
 > **AI-generation disclosure:** This project is largely AI-generated. Its
 > architecture, implementation, tests, and documentation were produced with
@@ -49,4 +49,10 @@ For coding agents, use the [Markdown index](https://fixer.potoo.dev/llms.txt) to
 
 Browse the [executable examples](docs/examples), [generate labeled clips](https://fixer.potoo.dev/loading/synthetic/) or [match animals against a gallery](https://fixer.potoo.dev/api/model/#enroll).
 
-[MIT license](LICENSE) · [SAWIT image credits and license](docs/public/data/SAWIT-LICENSE.txt)
+## License
+
+dataset-fixer · Copyright (c) 2026 Tristan Walter
+
+dataset-fixer is licensed under [AGPL-3.0-only](LICENSE) with [additional terms under section 7](ADDITIONAL-TERMS.txt).
+
+The [SAWIT sample](docs/public/data/SAWIT-LICENSE.txt) has its own MIT license.

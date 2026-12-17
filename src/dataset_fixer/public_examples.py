@@ -1,3 +1,8 @@
+# dataset-fixer
+# Copyright (c) 2026 Tristan Walter
+# SPDX-License-Identifier: AGPL-3.0-only
+# See ADDITIONAL-TERMS.txt for the terms under section 7.
+
 """Download a small, pinned subset of the public MIT-licensed SAWIT dataset.
 
 This module is installed with :mod:`dataset_fixer`, so tutorials and users do
