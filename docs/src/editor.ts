@@ -1,9 +1,9 @@
 import { Decoration, EditorView, keymap } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { python } from '@codemirror/lang-python';
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { HighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
-import { autocompletion, type Completion, type CompletionContext } from '@codemirror/autocomplete';
+import { acceptCompletion, autocompletion, type Completion, type CompletionContext } from '@codemirror/autocomplete';
 import { analyze, suggestions } from './code-api';
 
 function complete(context: CompletionContext) {
@@ -100,7 +100,12 @@ for (const block of document.querySelectorAll<HTMLElement>('.live')) {
     extensions: [
       python(), syntaxHighlighting(colors), history(), EditorView.lineWrapping,
       documentation, autocompletion({override: [complete], filterStrict: true}),
-      keymap.of([...defaultKeymap, ...historyKeymap]),
+      indentUnit.of('    '),
+      // Escape can be consumed by a selection or the completion menu.
+      EditorView.domEventObservers({keydown(event, view) {
+        if (event.key === 'Escape') view.setTabFocusMode(2000);
+      }}),
+      keymap.of([{key: 'Tab', run: acceptCompletion}, indentWithTab, ...defaultKeymap, ...historyKeymap]),
       EditorView.contentAttributes.of({ 'aria-label': input.getAttribute('aria-label')! }),
     ],
   });

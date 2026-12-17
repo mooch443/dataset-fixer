@@ -208,6 +208,19 @@ try {
   await checkTip(live, '/api/dataset/#open-workers', /workers: int = 8/);
   await edit('import dataset_fixer as df\ndf.train(dataset, config=df.TrainingConfig(ep');
   assert.deepEqual(await choices.allTextContents(), ['epochs']);
+  await page.waitForTimeout(100);
+  await page.keyboard.press('Tab');
+  assert.match(await input.innerText(), /epochs=$/);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('print(1)\nprint(2)');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Tab');
+  assert.equal(await input.innerText(), '    print(1)\n    print(2)');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await input.innerText(), 'print(1)\nprint(2)');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  assert(!await input.evaluate(el => el.contains(document.activeElement)));
   await edit('model = Mod');
   await choices.filter({hasText:/^Model$/}).click();
   assert.match(await input.innerText(), /from dataset_fixer import Model\s+model = Model/);
@@ -330,6 +343,14 @@ try {
       }
     }
   }
+  await page.goto(url + '/api/dataset/#open-a-dataset');
+  const datasetLink = page.locator('main [data-syntax][data-api-path="/api/dataset/"]').first();
+  await datasetLink.hover();
+  await tip.waitFor();
+  await page.evaluate(() => window.scrollBy(0, 3));
+  await tip.waitFor({state:'hidden'});
+  await tip.waitFor();
+  assert.match(await tip.innerText(), /Class[\s\S]*Dataset/);
   await page.goto(url + '/training/train/');
   await page.getByRole('tab', {name:'RF-DETR'}).first().click();
   assert.equal(await page.locator('[role=tab][aria-selected=true]').getByText('RF-DETR').count(), 2);

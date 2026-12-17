@@ -1,7 +1,9 @@
 import { highlightTypes, markExamples } from './code-markup';
 import symbols from '../.generated/symbols.json';
+import entries from '../.generated/tooltips.json';
 
-// Keep links usable without JavaScript and load the reference only on first intent.
+// Keep the previews in the same bundle as their handlers. A failed dynamic
+// import would otherwise disable every subsequent hover on the page.
 const kinds: Record<string, string> = symbols;
 function markSymbol(element: HTMLElement, target: string) {
   const kind = kinds[target];
@@ -81,14 +83,9 @@ function show(link: HTMLElement, preview: Preview) {
 function schedule(link: HTMLElement, delay: number) {
   hide();
   active = link;
-  timer = window.setTimeout(async () => {
-    try {
-      const { default: entries } = await import('../.generated/tooltips.json');
-      const preview = (entries as Record<string, Preview>)[target(link)];
-      if (preview && active === link) show(link, preview);
-    } catch {
-      // The reference itself remains available if a previous build's chunk expired.
-    }
+  timer = window.setTimeout(() => {
+    const preview = (entries as Record<string, Preview>)[target(link)];
+    if (preview && active === link && link.isConnected) show(link, preview);
   }, delay);
 }
 
@@ -123,9 +120,21 @@ tip.addEventListener('pointerenter', () => clearTimeout(timer));
 tip.addEventListener('pointerleave', leave);
 document.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
 window.addEventListener('resize', hide);
-window.addEventListener('scroll', () => {
-  // A scroll event can arrive just after the pointer lands on a new token.
-  if (!tip.hidden || !active?.matches(':hover, :focus-visible')) hide();
-}, { passive: true });
+// Scrolling can move tokens under a stationary pointer without a pointerover.
+// Recheck after scrolling stops, including inside code and output panels.
+let scrollTimer: number;
+document.addEventListener('scroll', event => {
+  if (event.target === tip) return;
+  hide();
+  clearTimeout(scrollTimer);
+  scrollTimer = window.setTimeout(() => {
+    const link = document.querySelector<HTMLElement>('[data-api-path]:hover');
+    if (!active && link && matchMedia('(hover: hover)').matches) schedule(link, 0);
+  }, 180);
+}, { capture: true, passive: true });
+window.addEventListener('pagehide', () => {
+  clearTimeout(scrollTimer);
+  hide();
+});
 
 markExamples();

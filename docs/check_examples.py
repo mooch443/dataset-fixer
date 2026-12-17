@@ -127,6 +127,21 @@ def check_runs(runs):
     print(f"Verified {len(required)} examples across {len(runs)} training runs.")
 
 
+def publish_site(destination, figures, preview):
+    # Build outside the synced checkout. Deleting and recreating the whole
+    # tree in place can leave numbered conflict copies in the upload folder.
+    with TemporaryDirectory() as working:
+        site = Path(working) / "site"
+        subprocess.run(["pnpm", "exec", "astro", "build", "--outDir", site], cwd=DOCS, check=True,
+                       env={**os.environ, "FIXER_DOCS_PREVIEWS": str(preview)})
+        publish_figures(site, figures, json.loads(preview.read_text()))
+        if destination.resolve() == DOCS.parent / "build" / "fixer.potoo.dev":
+            for path in destination.rglob("*"):
+                if path.is_file() and not (site / path.relative_to(destination)).exists():
+                    path.unlink()
+        shutil.copytree(site, destination, dirs_exist_ok=True)
+
+
 def main():
     if not __debug__:
         raise RuntimeError("The documentation checks require Python assertions")
@@ -163,9 +178,7 @@ def main():
         preview = Path(working) / "outputs.json"
         preview.write_text(assemble(outputs))
         if args.publish:
-            subprocess.run(["pnpm", "exec", "astro", "build"], cwd=DOCS, check=True,
-                           env={**os.environ, "FIXER_DOCS_PREVIEWS": str(preview)})
-            publish_figures(args.publish, figures, json.loads(preview.read_text()))
+            publish_site(args.publish, figures, preview)
         if args.refresh_previews:
             shutil.copyfile(preview, DOCS / "outputs.json")
             shutil.copytree(figures, DOCS / "public/figures", dirs_exist_ok=True)
