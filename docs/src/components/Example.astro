@@ -33,7 +33,7 @@ if (!code) throw new Error(`Unknown documentation example: ${name}`);
         <div>
           <textarea aria-label={`Edit ${name.split('/').pop()} example`} spellcheck="false"
             rows={code.trimEnd().split('\n').length} set:text={code.trimEnd()}></textarea>
-          <pre aria-live="polite" data-pagefind-ignore data-status="sample" hidden={!sample} set:text={sample}></pre>
+          <pre tabindex="0" aria-label="Example output" aria-live="polite" data-pagefind-ignore data-status="sample" hidden={!sample} set:text={sample}></pre>
         </div>
         {overview && <a class="report" href={overview} target="_blank" rel="noopener">
           <img src={overview} width="2400" height="2126" alt="Annotated camera-trap frames and counts for 12 photos, four per class" />
@@ -144,7 +144,7 @@ if (!code) throw new Error(`Unknown documentation example: ${name}`);
   @container (min-width: 42rem) {
     .live .program:has(.report:not([hidden])) { grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); }
     .live .program > div { display:flex; flex-direction:column; }
-    .live .program pre { flex:1; }
+    .live .program pre { flex-grow:1; }
   }
   [data-example] pre.sample-text { margin-top:.5rem; padding:.9rem 1rem; border-left:2px solid var(--sl-color-text-accent);
     white-space:pre-wrap; overflow-wrap:anywhere; background:var(--sl-color-bg-sidebar); font:.86rem/1.6 var(--sl-font-mono); }
@@ -171,7 +171,7 @@ if (!code) throw new Error(`Unknown documentation example: ${name}`);
   .live .plots figure + figure { margin-top:1.2rem; }
   .live .info { justify-content:space-between; }
   .live pre { padding:.9rem 1rem; border-top:1px solid var(--sl-color-gray-5); white-space:pre-wrap;
-    overflow-wrap:anywhere; max-height:21rem; background:var(--sl-color-bg); }
+    overflow:auto; overflow-wrap:anywhere; max-height:21rem; background:var(--sl-color-bg); }
   .live pre[data-status=error] { color:var(--sl-color-red-high); }
   .native-example pre.sample-text::before, .live pre[data-status=sample]::before { content:"Sample output"; display:block;
     color:var(--sl-color-text-accent); margin-bottom:.4rem; font-size:.8rem; }

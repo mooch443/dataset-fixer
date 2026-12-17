@@ -123,6 +123,9 @@ tip.addEventListener('pointerenter', () => clearTimeout(timer));
 tip.addEventListener('pointerleave', leave);
 document.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
 window.addEventListener('resize', hide);
-window.addEventListener('scroll', hide, { passive: true });
+window.addEventListener('scroll', () => {
+  // A scroll event can arrive just after the pointer lands on a new token.
+  if (!tip.hidden || !active?.matches(':hover, :focus-visible')) hide();
+}, { passive: true });
 
 markExamples();

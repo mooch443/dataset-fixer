@@ -200,7 +200,9 @@ try {
   const names = await choices.allTextContents();
   assert(names.includes('workers') && !names.includes('deep') && !names.includes('location'));
   await page.keyboard.type('wor');
-  await choices.filter({hasText:'workers'}).waitFor();
+  await page.locator('.cm-tooltip-autocomplete [aria-selected=true]').filter({hasText:'workers'}).waitFor();
+  // CodeMirror ignores completion keys for 75 ms after opening the menu.
+  await page.waitForTimeout(100);
   await page.keyboard.press('Enter');
   assert.match(await input.innerText(), /workers=$/);
   await checkTip(live, '/api/dataset/#open-workers', /workers: int = 8/);
@@ -306,6 +308,16 @@ try {
       }
       if (name === 'split') {
         const editor = block.locator('.cm-content');
+        const split = await readFile(resolve(import.meta.dirname, '../examples/data/split.py'), 'utf8');
+        await editor.fill(split + '\nprint(groups)');
+        await run.click();
+        await block.locator('pre[data-status=done]').waitFor();
+        assert.match(await output.innerText(), /IMG-Liz-34/);
+        assert(await output.evaluate(el => {
+          el.scrollTop = el.scrollHeight;
+          return el.scrollTop > 0 && el.scrollWidth <= el.clientWidth &&
+            getComputedStyle(el).overflowY === 'auto';
+        }), 'Long output must scroll inside the panel above the download links');
         await editor.fill("print('dataset' in globals())");
         await run.click();
         await block.getByText('False', {exact:true}).waitFor();
