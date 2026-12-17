@@ -33,10 +33,15 @@ function target(element: HTMLElement) {
   if (element instanceof HTMLAnchorElement) return element.pathname + element.hash;
   return element.dataset.apiPath!;
 }
-let timer: number;
+let showTimer: number;
+let leaveTimer: number;
+let scrollTimer: number;
+let dismissed: HTMLElement | null = null;
 
 function hide() {
-  clearTimeout(timer);
+  clearTimeout(showTimer);
+  clearTimeout(leaveTimer);
+  clearTimeout(scrollTimer);
   if (active) {
     const ids = active.getAttribute('aria-describedby')?.split(' ').filter(id => id !== tip.id);
     if (ids?.length) active.setAttribute('aria-describedby', ids.join(' '));
@@ -47,8 +52,14 @@ function hide() {
 }
 
 function leave() {
-  clearTimeout(timer);
-  timer = window.setTimeout(hide, 125);
+  if (tip.hidden) return hide();
+  clearTimeout(leaveTimer);
+  leaveTimer = window.setTimeout(hide, 125);
+}
+
+function dismiss() {
+  dismissed = document.querySelector<HTMLElement>('[data-api-path]:hover');
+  hide();
 }
 
 function show(link: HTMLElement, preview: Preview) {
@@ -83,7 +94,7 @@ function show(link: HTMLElement, preview: Preview) {
 function schedule(link: HTMLElement, delay: number) {
   hide();
   active = link;
-  timer = window.setTimeout(() => {
+  showTimer = window.setTimeout(() => {
     const preview = (entries as Record<string, Preview>)[target(link)];
     if (preview && active === link && link.isConnected) show(link, preview);
   }, delay);
@@ -101,10 +112,17 @@ for (const link of document.querySelectorAll<HTMLAnchorElement>('.sl-markdown-co
 function trigger(event: Event) {
   return event.target instanceof Element ? event.target.closest<HTMLElement>('[data-api-path]') : null;
 }
-document.addEventListener('pointerover', event => {
+function hover(event: PointerEvent) {
+  if (event.pointerType !== 'mouse' || event.buttons) return;
   const link = trigger(event);
-  if (link && event.pointerType === 'mouse' && !link.contains(event.relatedTarget as Node)) schedule(link, 180);
-});
+  if (link === dismissed) return;
+  dismissed = null;
+  if (!link) return;
+  if (link !== active) schedule(link, 180);
+  else clearTimeout(leaveTimer);
+}
+document.addEventListener('pointerover', hover);
+document.addEventListener('pointermove', hover);
 document.addEventListener('pointerout', event => {
   const link = trigger(event);
   if (link && active === link && !link.contains(event.relatedTarget as Node) && !link.matches(':focus-visible')) leave();
@@ -114,26 +132,27 @@ document.addEventListener('focusin', event => {
   if (link?.matches(':focus-visible')) schedule(link, 0);
 });
 document.addEventListener('focusout', event => { if (active && trigger(event) === active) hide(); });
-document.addEventListener('click', hide);
+document.addEventListener('click', dismiss);
 document.addEventListener('input', hide);
-tip.addEventListener('pointerenter', () => clearTimeout(timer));
-tip.addEventListener('pointerleave', leave);
-document.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
+// Dismissing a hovered tooltip can deliver a late pointerleave after the
+// next token has already scheduled its preview.
+tip.addEventListener('pointerenter', () => clearTimeout(leaveTimer));
+tip.addEventListener('pointerleave', () => { if (!tip.hidden) leave(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape') dismiss(); });
 window.addEventListener('resize', hide);
 // Scrolling can move tokens under a stationary pointer without a pointerover.
 // Recheck after scrolling stops, including inside code and output panels.
-let scrollTimer: number;
 document.addEventListener('scroll', event => {
   if (event.target === tip) return;
   hide();
-  clearTimeout(scrollTimer);
+  dismissed = null;
   scrollTimer = window.setTimeout(() => {
     const link = document.querySelector<HTMLElement>('[data-api-path]:hover');
     if (!active && link && matchMedia('(hover: hover)').matches) schedule(link, 0);
   }, 180);
 }, { capture: true, passive: true });
 window.addEventListener('pagehide', () => {
-  clearTimeout(scrollTimer);
+  dismissed = null;
   hide();
 });
 
