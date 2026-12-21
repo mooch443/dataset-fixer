@@ -25,7 +25,18 @@ Each [training script](/training/train/#fit-the-model) includes its own copy of 
     YOLO keeps the 96-pixel inputs and batch of two. The [starting weights](/api/train/#weights) come from the local file `initial.pt`.
   </TabItem>
   <TabItem label="RF-DETR">
-    The fit step sets [`resolution`](/api/trainingconfig/#resolution) to 288 for all three tasks. It limits training to a single batch to keep the example short.
+    The [training example](/training/train/#fit-the-model) uses a [resolution](/api/trainingconfig/#resolution) of 288 pixels and one training batch. To use the architecture's default input size, omit the resolution override and set `resolution=None` in the base configuration.
+
+    Choose the model with [`s=`](/api/train/#s) in `df.train()`. Each model requires a square input whose side is divisible by its patch size times its window count.
+
+    | Task | Size | Required multiple | Near 2560 px |
+    | --- | --- | --- | --- |
+    | Detection | `n`, `s`, `m` | 32 | 2560 works |
+    | Instance segmentation | `n` | 12 | 2556 or 2568 |
+    | Instance segmentation | `s`, `m`, `l`, `xl`, `2xl` | 24 | 2544 or 2568 |
+    | Pose | `preview` | 24 | 2544 or 2568 |
+
+    Small (`s="s"`) is the default for detection and instance segmentation. When loading [weights](/api/train/#weights), omit `s` to keep the saved architecture. A [resumed run](/api/train/#resume) also keeps its original resolution.
   </TabItem>
   <TabItem label="nnU-Net">
     The semantic mask example uses 64-pixel inputs and a [batch size](/api/trainingconfig/#batch_size) of one.
@@ -73,11 +84,11 @@ These [pose](/loading/synthetic/) examples rotate a frame without training. Chec
     Set `mosaic` to `1.0` to mix frames. During training, `close_mosaic` sets how many final epochs run without mosaic. If your list handles color changes, set `hsv_h`, `hsv_s` and `hsv_v` to zero as well.
   </TabItem>
   <TabItem label="RF-DETR">
-    Each key names a transform. The value holds its parameters. Pass only the list from a YOLO configuration as `augmentations=options["augmentations"]` when switching to RF-DETR, or use the native form below.
+    The pose example first tries a 2560-pixel input. [`Dataset.visualize`](/api/dataset/#visualize) and [`df.train`](/api/train/) both reject that size before preparing the training data. The example prints the nearest valid choices, then uses 288 pixels for a quick rotation preview.
 
     <Example name="models/preview_rfdetr" />
 
-    [`type`](/api/dataset/#visualize-type) selects RF-DETR. The CPU augmentation setting also works when the model trains on a GPU. Horizontal flips for pose require left/right keypoint pairs. Leave the flip out if the dataset has no pairs.
+    [`type`](/api/dataset/#visualize-type) selects RF-DETR. In its native dictionary, each key names a transform and the value holds its parameters. When switching from the YOLO tab, you can pass just the list as `augmentations=options["augmentations"]`. CPU augmentation also works when training on a GPU. Horizontal flips for pose require left/right keypoint pairs.
   </TabItem>
 </Tabs>
 

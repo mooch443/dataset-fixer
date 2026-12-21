@@ -35,8 +35,8 @@ function url(page: Page) {
 }
 
 export function directory(entries: Page[]) {
-  const rows = ['# dataset-fixer', '', `> ${release.ref} · ${entries[0].data.description}`, '',
-    `Install with \`${installCommand(release.ref)}\`. Individual pages include Python scripts and their output.`];
+  const rows = ['# dataset-fixer', '', `> ${entries[0].data.description}`, '',
+    `Install with \`${installCommand()}\`. Individual pages include Python scripts and their output.`];
   let previous;
   for (const page of entries) {
     const section = sections.get(slug(page)) ?? (page.id.startsWith('api') ? 'API reference' : 'Other guides');
@@ -93,7 +93,7 @@ function render(page: Page, seen: Set<string>) {
     .replace(/<br\/>/g, ' · ')
     .replace(/<Figure name="([^"]+)" alt="([^"]+)">([\s\S]*?)<\/Figure>/g, '\n![$2](/figures/$1.png)\n\n$3')
     .replace(/<a [^>]+><img [^>]*src="([^"]+)" alt="([^"]+)"[^>]*><\/a>/g, '\n![$2]($1)\n')
-    .replace(/<Install(?: extra="(\w+)")? \/>/g, (_, extra) => fence('sh', installCommand(release.ref, extra)))
+    .replace(/<Install(?: extra="(\w+)")? \/>/g, (_, extra) => fence('sh', installCommand(extra)))
     // Normalize layout whitespace before inserting executable scripts and printouts.
     .replace(/\n{3,}/g, '\n\n')
     .replace(/<Example name="([^"]+)"(?: apiKey="([^"]+)")?( live)? \/>/g,
@@ -105,7 +105,7 @@ function render(page: Page, seen: Set<string>) {
       return `](${target})`;
     })
     .trim();
-  return `# ${page.data.title}\n\n[dataset-fixer ${release.ref}](${url(page)}) · [Documentation index](${new URL('/llms.txt', site)})\n\n${body}\n`;
+  return `# ${page.data.title}\n\n[dataset-fixer](${url(page)}) · [Documentation index](${new URL('/llms.txt', site)})\n\n${body}\n`;
 }
 
 export function document(entries: Page[]) {

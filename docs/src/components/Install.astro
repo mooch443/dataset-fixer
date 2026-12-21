@@ -1,7 +1,6 @@
 ---
 import { Code } from '@astrojs/starlight/components';
 import { installCommand } from '../install';
-import release from '../../.generated/release.json';
 const { extra = '' } = Astro.props;
 ---
-<Code code={installCommand(release.ref, extra)} lang="bash" wrap />
+<Code code={installCommand(extra)} lang="bash" wrap />

@@ -56,6 +56,8 @@ def check(family, task, figures):
         exec(compile(example_source(key, task), str(source), "exec"), namespace)
         del namespace["print"]
         if published:
+            if name == "preview_rfdetr":
+                assert "2560 must be divisible by 24" in output.getvalue() and "2544 or 2568" in output.getvalue()
             record(key, output.getvalue())
         bindings[key] = {k: v for k, v in namespace.items() if k not in before or v is not before[k]}
         if share:

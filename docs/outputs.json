@@ -76,6 +76,7 @@
   "models/predict_files": "6 images, 0 predictions\nImagePrediction(\n  image_id='881f4145ea950cdf2b8fc3843d6877b5ff2afe3451de38e90842b75ad33f1e5d',\n  image_path=Path('dataset/val/images/clip-0000/000000.png'),\n  relative_path='clip-0000/000000.png',\n  width=256,\n  height=192,\n  objects=(),\n  metadata={'backend': 'native'}\n)",
   "models/predict_id": "ImagePrediction(\n  image_id='b50c548e24595c48e5c57f98b6f3badb45c0c0262f3ce1786e3b986e3646921b',\n  image_path=Path('cache/synthetic/identities-…es/clip-0001/0000-000000.png'),\n  relative_path='[\"./cache/synthetic/identities-…000000.png\",null,null,null,true]',\n  width=128,\n  height=128,\n  objects=(),\n  identity_id='individual-0001',\n  similarity=0.9830248951911926,\n  rejected=False\n)",
   "models/prepare": "./prepared/data.yaml",
+  "models/preview_rfdetr": "RFDETRKeypointPreview resolution 2560 must be divisible by 24 (patch size 12 × 2 windows). Try 2544 or 2568 pixels.",
   "models/presentation": "2026-12-16 16:33:39 · 8d692aa5\n(('yolo26n', '#4B5563'), ('96px', '#475569'))",
   "models/provider": "./run/snapshots/8d692aa5ddd4bd0de784e7c99955b622e14c87208964c7edda79e2c4753836f0/best.pt notes.txt",
   "models/reference": "Frames with reference masks 6",

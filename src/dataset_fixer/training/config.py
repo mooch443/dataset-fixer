@@ -30,7 +30,9 @@ class TrainingConfig(Printable):
     conflicting native aliases are rejected rather than silently overridden.
 
     Parameters:
-        resolution: Exact square input resolution; invalid sizes are rejected.
+        resolution: Exact square input size in pixels. RF-DETR checks divisibility
+            by patch size times window count before preparing the dataset and
+            suggests nearby valid sizes. Leave unset for the model default.
         epochs: Total epochs, including completed epochs for explicit resume.
         batch_size: Native batch size.
         device: Native device name, such as cpu or cuda:0.

@@ -17,7 +17,7 @@
 With Git and Python 3.11 or newer installed, run
 
 ```bash
-pip install git+https://github.com/mooch443/dataset-fixer.git@v1.2
+pip install git+https://github.com/mooch443/dataset-fixer.git
 ```
 
 [Download the 12-image SAWIT sample](docs/public/data/animals.zip) and extract it beside your script. You should have `animals/data.yaml`.

@@ -174,7 +174,31 @@ def select(dataset, *, type=None, version=None, s=None, model_type=None, weights
     supported = {ModelTypes.YOLO: {"detect", "segment", "pose", "polo", "semantic_segment"}, ModelTypes.RFDETR: {"detect", "segment", "pose"}, ModelTypes.NNUNET: {"semantic_segment"}}
     if task not in supported[selection.family]:
         raise ValueError(f"{selection.family.name} does not support dataset task {task}")
+    if selection.family == ModelTypes.RFDETR:
+        _check_rf_resolution(selection, config)
     return selection
+
+
+def _check_rf_resolution(selection, config):
+    """Reject incompatible inputs before a preview or training run prepares data."""
+    from ..rfdetr_engine import checkpoint_metadata, resolution_overrides
+
+    options = config.backend_options.get("model", {})
+    resolution = options.get("resolution", config.resolution)
+    if resolution is None:
+        return
+    if config.resolution is not None and config.resolution != resolution:
+        raise ValueError("Conflicting resolution and backend_options['model']['resolution']")
+    path = selection.weights or selection.resume
+    if path:
+        metadata = selection.metadata
+        model = metadata.get("model_config") or metadata.get("model", {}).get("model_config")
+        if not model:
+            model = checkpoint_metadata(path)["model_config"]
+    else:
+        import rfdetr
+        model = getattr(rfdetr, selection.name)._model_config_class().model_dump()
+    resolution_overrides({**model, **options, "model_name": selection.name}, resolution)
 
 
 def dataset_schema(dataset):

@@ -1,6 +1,16 @@
 import dataset_fixer as df
 
 dataset = df.Dataset.open("dataset")
+if dataset.task.value == "pose":
+    try:
+        dataset.visualize(
+            type=df.ModelTypes.RFDETR,
+            config=df.TrainingConfig(resolution=2560),
+            show=False,
+        )
+    except ValueError as error:
+        print(error)
+
 options = {
     "Affine": {
         "rotate": (-180, 180),

@@ -219,6 +219,8 @@ def test_confirmed_upload_backup_bundle_and_warm_start(pose, tmp_path, run):
         assert torch.equal(saved["model"]["weight"], torch.ones(1))
     assert result.wandb_bundle.size < result.bundle.size
     assert select(pose, weights=result.wandb_bundle.path, config=df.TrainingConfig(resolution=192)).weights
+    with pytest.raises(ValueError, match="RFDETRKeypointPreview.*2544 or 2568"):
+        select(pose, weights=result.wandb_bundle.path, config=df.TrainingConfig(resolution=2560))
     with pytest.raises(ValueError, match="optimizer state"):
         select(pose, resume=result.wandb_bundle.path)
     backup = tmp_path / "drive" / result.output_dir.name / "model.zip"
@@ -562,6 +564,28 @@ def test_session_finalizes_on_error_and_preserves_original(pose, tmp_path, run, 
     result._record_error(RuntimeError("later cleanup failure"))
     assert result.error == original
     assert "later cleanup failure" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("preview", [False, True])
+def test_rfdetr_resolution_fails_before_preparing_data(pose, tmp_path, monkeypatch, preview):
+    monkeypatch.setattr("dataset_fixer.training.backends.prepare_data", lambda *_: pytest.fail("prepared invalid input"))
+    out = tmp_path / "invalid-size"
+    config = df.TrainingConfig(resolution=2560, output_dir=out, augmentation_samples=0)
+    command = pose.visualize if preview else lambda **kwargs: df.train(pose, **kwargs)
+    with pytest.raises(ValueError, match=r"RFDETRKeypointPreview resolution 2560.*divisible by 24.*2544 or 2568"):
+        command(type=df.ModelTypes.RFDETR, config=config)
+    assert not out.exists()
+
+
+def test_rfdetr_resolution_uses_selected_variant(tmp_path):
+    root = make_yolo_dataset(tmp_path / "polygons", task="segment", names=["island"],
+        train_rows=["0 .2 .2 .8 .2 .8 .8 .2 .8"], val_rows=["0 .2 .2 .8 .2 .8 .8 .2 .8"])
+    data = df.Dataset.open(root, progress=False)
+    with pytest.raises(ValueError, match="RFDETRSegMedium.*2544 or 2568"):
+        select(data, type="rfdetr", s="m", config=df.TrainingConfig(resolution=2560))
+    with pytest.raises(ValueError, match="RFDETRSegNano.*2556 or 2568"):
+        select(data, type="rfdetr", s="n", config=df.TrainingConfig(backend_options={"model": {"resolution": 2560}}))
+    assert select(data, type="rfdetr", s="m", config=df.TrainingConfig(resolution=2568)).name == "RFDETRSegMedium"
 
 
 def test_resolution_validation_and_pe_resize():

@@ -1,6 +1,5 @@
 """Verify the machine-readable views against their pages and executable downloads."""
 from functools import cache
-import json
 from pathlib import Path
 import re
 from urllib.parse import urlsplit
@@ -59,9 +58,11 @@ def check_license(index):
 def main():
     index = (OUTPUT / "llms.txt").read_text(encoding="utf-8")
     full = (OUTPUT / "llms-full.txt").read_text(encoding="utf-8")
-    ref = json.loads((DOCS / ".generated/release.json").read_text())["ref"]
-    if not index.startswith(f"# dataset-fixer\n\n> {ref} ") or f"{BASE}llms-full.txt" not in index:
+    if not index.startswith("# dataset-fixer\n\n> ") or f"{BASE}llms-full.txt" not in index:
         raise ValueError("Missing or stale llms.txt introduction")
+    install = "pip install git+https://github.com/mooch443/dataset-fixer.git"
+    if f"`{install}`" not in index or f"{install}\n" not in full or "dataset-fixer.git@" in full:
+        raise ValueError("Use the unpinned GitHub installation command in agent documentation")
     check_links("llms.txt", index)
     check_links("llms-full.txt", full)
     check_license(index)
@@ -76,10 +77,10 @@ def main():
         original = source.read_text(encoding="utf-8")
         if index.count(f"]({BASE}{name})") != 1 or page.partition("\n\n")[0] not in full:
             raise ValueError(f"{name}: missing page from agent documentation")
-        if not page.startswith("# ") or f"[dataset-fixer {ref}]" not in page or re.search(
+        if not page.startswith("# ") or "[dataset-fixer](" not in page or re.search(
             r"(?m)^\s*(?:</?[A-Z]|import .* from )", page
         ):
-            raise ValueError(f"{name}: stale release or unexpanded component")
+            raise ValueError(f"{name}: missing page link or unexpanded component")
         check_links(name, page)
         # Keep public imports and type aliases intact in both Markdown views.
         for code in re.findall(r"```python[^\n]*\n(.*?)```", original, re.S):

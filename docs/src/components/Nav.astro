@@ -1,13 +1,11 @@
 ---
 import SocialIcons from '@astrojs/starlight/components/SocialIcons.astro';
-import release from '../../.generated/release.json';
 const current = Astro.url.pathname;
 ---
 <nav aria-label="Primary">
   <a href="/start/" aria-current={current === '/start/' ? 'page' : undefined}>Get started</a>
   <a href="/loading/open/" aria-current={/^\/(loading|training|exploration|inference|plotting|integrations)\//.test(current) ? 'page' : undefined}>Documentation</a>
   <a href="/api/" aria-current={current.startsWith('/api/') ? 'page' : undefined}>API reference</a>
-  <a class="version" href={`https://github.com/mooch443/dataset-fixer/tree/${release.revision}`}>{release.ref.startsWith('v') ? release.ref : release.ref.slice(0, 8)}</a>
 </nav>
 <SocialIcons />
 <script>
@@ -16,7 +14,6 @@ const current = Astro.url.pathname;
 <style>
   nav { display:flex; gap:1.35rem; align-items:center; font-size: .9rem; }
   nav a { white-space:nowrap; text-decoration:none; color:var(--sl-color-gray-2); }
-  nav a:hover, nav a[aria-current], nav .version { color:var(--sl-color-text-accent); }
-  nav .version { font-family:var(--sl-font-mono); }
-  @media(max-width: 64rem) { nav a:not(.version) {display:none;} }
+  nav a:hover, nav a[aria-current] { color:var(--sl-color-text-accent); }
+  @media(max-width: 64rem) { nav { display:none; } }
 </style>

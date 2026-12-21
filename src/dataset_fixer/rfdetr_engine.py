@@ -81,7 +81,11 @@ def resolution_overrides(config: dict, resolution: int | None) -> dict:
     patch = int(config["patch_size"])
     block = patch * int(config["num_windows"])
     if resolution <= 0 or resolution % block:
-        raise ValueError(f"RF-DETR resolution {resolution} must be divisible by {block}")
+        lower = max(0, resolution // block * block)
+        sizes = f"{lower} or {lower + block}" if lower else str(block)
+        model = config.get("model_name") or "RF-DETR"
+        raise ValueError(f"{model} resolution {resolution} must be divisible by {block} "
+                         f"(patch size {patch} × {config['num_windows']} windows). Try {sizes} pixels.")
     changes = {"resolution": resolution}
     previous = config.get("resolution")
     pe = config.get("positional_encoding_size")

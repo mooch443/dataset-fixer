@@ -55,8 +55,7 @@ try {
   });
   // A deep link must have the complete script even in a new browser session.
   await page.context().grantPermissions(['clipboard-write', 'clipboard-read'], {origin: url});
-  const {ref} = JSON.parse(await readFile(resolve(import.meta.dirname, '../.generated/release.json'), 'utf8'));
-  const gitUrl = `git+https://github.com/mooch443/dataset-fixer.git@${ref}`;
+  const gitUrl = 'git+https://github.com/mooch443/dataset-fixer.git';
   for (const path of ['/', '/start/', '/training/train/']) {
     await page.goto(url + path);
     if (path === '/' || path === '/start/') {
