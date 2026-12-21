@@ -385,7 +385,9 @@ try {
   for (const [label, family] of [['RF-DETR', 'rfdetr'], ['YOLO', 'yolo']]) {
     if (family === 'yolo') await page.getByRole('tab', {name:label}).last().click();
     assert.equal(await page.getByRole('tab', {name:label, selected:true}).count(), 2);
-    await page.locator(`[data-example="models/preview_${family}"] img`).waitFor();
+    const preview = page.locator(`[data-example="models/preview_${family}"] img`);
+    await preview.evaluate(img => { img.loading = 'eager'; return img.decode(); });
+    assert(await preview.isVisible());
   }
   await page.getByRole('tab', {name:'RF-DETR'}).last().click();
   await page.goto(url + '/loading/formats/');
