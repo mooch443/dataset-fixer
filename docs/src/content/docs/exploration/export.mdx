@@ -4,7 +4,6 @@ description: "Publish a validated derivative and trace new images to their origi
 ---
 
 import Example from '../../../components/Example.astro';
-import Figure from '../../../components/Figure.astro';
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 ## Preview the plan
@@ -28,13 +27,13 @@ Choose a fresh [destination](/api/dataset/#export-destination) outside the sourc
     [`saved.data_yaml`](/api/dataset/#data_yaml) points to `animals-split/data.yaml`. Both [splits](/api/dataset/#splits) are present. [`Ready to train True`](/api/dataset/#training_ready) means the dataset passed the [structure checks](/api/dataset/#assert_trainable). [`backend=False`](/api/dataset/#assert_trainable-backend) leaves the training software unchecked. [Compare the split with the original](/plotting/reports/#compare-a-transformation).
   </TabItem>
   <TabItem label="Instance segmentation">
-    Save both polygons and masks so you can compare their outlines.
+    Try saving the same three frames as YOLO polygons and foreground masks.
 
     <Example name="data/formats" />
 
-    [`export_formats`](/api/dataset/#export_formats) writes two versions of the same scenes. The first print shows the [YOLO configuration](/api/dataset/#data_yaml), the second shows the [mask folders](/api/dataset/#mask_dirs).
+    The first [`export_formats`](/api/dataset/#export_formats) call stops because a single YOLO polygon can’t represent the animal’s shape. The retry explicitly [allows simplification](/api/dataset/#export_formats-allow_lossy). It prints the [YOLO configuration](/api/dataset/#data_yaml) and the [mask folder](/api/dataset/#mask_dirs).
 
-    [`allow_lossy=True`](/api/dataset/#export_formats-allow_lossy) lets the exporter simplify shapes to fit YOLO polygons. Both versions use those polygons. To keep the exact foreground, use the Semantic segmentation example.
+    Both outputs use the simplified polygons. If you need the exact foreground, switch to **Semantic segmentation** and export masks directly from the original scenes.
   </TabItem>
   <TabItem label="Semantic segmentation">
     Preserve holes in the foreground by exporting masks directly.
@@ -42,7 +41,7 @@ Choose a fresh [destination](/api/dataset/#export-destination) outside the sourc
     <Example name="data/masks" />
 
     The reopened [`Dataset`](/api/dataset/) reports its [format](/api/dataset/#format) and [mask folders](/api/dataset/#mask_dirs).
-    <Figure name="data/masks" alt="Foreground masks over two generated scenes">Every animal contributes to the same foreground class. Look for gaps between the animals in each frame.</Figure>
+    Every animal contributes to the same foreground class. Look for gaps between the animals in each frame.
   </TabItem>
   <TabItem label="Identification">
     Package the identity crops so you can move them with their labels.

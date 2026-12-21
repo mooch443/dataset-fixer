@@ -51,8 +51,8 @@ EXPLANATIONS = {
     **media_usage.EXPLANATIONS,
     "models/load": "The [training result](/api/trainingresult/#model) opens the best checkpoint. The last line identifies the model and its backend.",
     "models/events": "The [epoch index](/api/trainingevent/#epoch) starts at zero. The callback adds one so the first completed epoch prints as `1`.",
-    "models/cache_errors": "The empty folder has no matching entry. [Cache-only prediction](/api/model/#predict-cache_only) reports `missing` and leaves the model idle.",
-    "models/semantic_scores": "The [ranking](/api/semanticcomparisonresult/#ranking) compares the model with the validation masks. The copy keeps the first mask but drops its probabilities, so [changing the threshold](/api/predictionresult/#as_semantic) reports `missing-probability-maps`.",
+    "models/cache_errors": "[Cache-only prediction](/api/model/#predict-cache_only) reports `missing` for the empty folder. Retrying without that restriction runs inference and fills the [cache](/api/model/#predict-prediction_cache). The last call reads all six results without running inference again.",
+    "models/semantic_scores": "The [ranking](/api/semanticcomparisonresult/#ranking) compares the model with the validation masks. The copy keeps the first mask but drops its probabilities, so [changing the threshold](/api/predictionresult/#as_semantic) reports `missing-probability-maps`. The original predictions still have probabilities, so the final call produces six masks at 0.75. If you have only the masks, omit the threshold to keep them unchanged.",
     "models/train_rfdetr": "The [RF-DETR selection](/api/modeltypes/#rfdetr) uses a single training batch. The printed [bundle path](/api/trainingresult/#bundle) points to the saved model.",
 }
 
@@ -62,6 +62,8 @@ EXPLANATIONS = {
 RECIPES = {
     "data/duplicates": ("detect", data_usage.EXPORT),
     "models/data": ("detect", ()),
+    "models/preview_yolo": ("pose", ("models/data",)),
+    "models/preview_rfdetr": ("pose", ("models/data",)),
     "models/events": ("detect", ()),
     "models/cache_errors": ("detect", LOADED),
     "models/semantic_scores": ("semantic_segment", model_usage.PREDICTED),
@@ -91,19 +93,26 @@ def backend(name):
     if task == "id":
         return "id"
     for family in ("rfdetr", "nnunet"):
-        if f"models/train_{family}" in (*setup, name):
+        if f"models/train_{family}" in (*setup, name) or name == f"models/preview_{family}":
             return family
     return "yolo"
 
 
 # The guide and API reference share both the script and the resulting figure.
 PLOTS = {
+    "models/preview_yolo": ("models/yolo", "Original pose labels and a rotated YOLO training frame"),
+    "models/preview_rfdetr": ("models/rfdetr", "Original pose labels and a rotated RF-DETR training frame"),
+    "models/fine_tune_files": ("models/shared", "One original training frame and its augmented version"),
+    "data/filter_tiles": ("data/points", "Three POLO tiles with an animal center and radius marked in each"),
+    "data/masks": ("data/masks", "Two synthetic frames with the foreground masks overlaid"),
+    "data/duplicates": ("data/duplicate", "The duplicate bird photo kept in validation and excluded from training"),
+    "data/api_repair": ("data/repair", "The bird's crossed red outline and the repaired green mask side by side"),
     "data/augment": ("data/augment", "Original bird and its mirrored copy with a matching box"),
     "data/visualize": ("data/annotations", "Twelve training photos with class labels and bounding boxes"),
     "data/customize": ("data/detail", "Zoomed-in animal crops with high-contrast boxes"),
     "data/open": ("data/overview", "Annotated photos and class counts for the 12 training images"),
     "data/plot": ("data/preview", "Three camera-trap photos with their bounding boxes"),
-    "data/inspect_samples": ("data/selection", "Three labeled photos from the filtered training set"),
+    "data/inspect_samples": ("data/selection", "Three labeled photos from the training set"),
     "data/report": ("data/comparison", "Training and validation counts before and after splitting"),
     "data/synthetic": ("data/pose", "Head and tail points in two synthetic frames"),
     "data/identity": ("data/crops", "Three individuals from the held-out clip"),
@@ -116,6 +125,7 @@ PLOTS = {
     "models/id_markings": ("models/id-markings", "Effect of blurring markings across clips"),
 }
 LIVE = {"data/" + name for name in (
+    "api_repair",
     "open", "validate", "visualize", "split", "tile", "balance", "api_add", "api_move_class", "api_move_group", "api_rename", "api_task",
 )}
 
@@ -140,9 +150,13 @@ def script(name):
     # Isolate output paths even on the second run. Only photo examples need input files.
     if "models/data" in parts or name.startswith(("data/", "external/")):
         photos = needs_photos(body)
-        preamble = ("from contextlib import chdir\nfrom tempfile import mkdtemp\n"
+        # Different tasks can give the same frames different labels.
+        training = "models/data" in parts
+        preamble = (("import os\n" if training else "")
+                    + "from contextlib import chdir\nfrom tempfile import mkdtemp\n"
                     + ("from shutil import copytree\n" if photos else "")
                     + '\nwork = mkdtemp(prefix="fixer-", dir=".")\nprint("Example folder", work)\n'
+                    + ('os.environ["DATASET_FIXER_CACHE_DIR"] = os.path.abspath(os.path.join(work, "cache"))\n' if training else "")
                     + ('copytree("animals", work + "/animals")\n' if photos else "")
                     + "with chdir(work):\n")
         body = preamble + indent(body, "    ")
@@ -153,7 +167,6 @@ def script(name):
 # Several operations share one program. At the second method, keep only
 # its call in view and link to the original output and standalone script.
 CALL_NOTES = {
-    "Dataset.filter": "Only labeled training photos enter the pool for the three-image sample.",
     "Dataset.rebalance_empty": "One empty photo alongside four bird photos gives the requested 20% limit.",
     "Dataset.report": "The saved PNG pairs the class counts with annotated photos.",
     "DatasetTrace.summary": "The summary counts three datasets, including the temporary split.",
@@ -203,15 +216,7 @@ def example(key, seen, anchor):
         yield "Running this downloads photos and labels from the upstream dataset."
     live = " live" if name in LIVE else ""
     yield f'<Example name="{name}"{api}{live} />'
-    yield from plot(name)
     yield EXPLANATIONS[name]
-
-
-def plot(name):
-    if name in PLOTS and name not in LIVE:
-        path, alt = PLOTS[name]
-        yield (f'<a href="/figures/{path}.png" class="api-plot">'
-               f'<img src="/figures/{path}.png" alt="{alt}" loading="lazy" /></a>')
 
 
 def example_names():

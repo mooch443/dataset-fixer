@@ -25,15 +25,16 @@ const url = `http://127.0.0.1:${server.address().port}`;
 const expected = {
   open: /detect[\s\S]*0: 'frog',\s+1: 'lizard',\s+2: 'bird'[\s\S]*'train'/,
   visualize: /^Done$/,
-  validate: /Validation passed\s+Skipped 0\s+Fixed 0/,
-  split: /'bird-a' train 2 images[\s\S]*'lizard-b' val 2 images/,
+  validate: /Required training split is missing or empty val\s+Checked splits \('train',\)/,
+  api_repair: /Rejected IMG-Bird-10.txt Invalid or self-intersecting polygon\s+Fixed 1 Skipped 0/,
+  split: /By photo → 6 folders[\s\S]*By folder → 0 folders[\s\S]*'bird-a' train 2 images/,
   tile: /tile pending export\s+Tile size 256\s+Overlap 0.25/,
   dry_run: /Dry run complete/,
   api_add: /images: 4 /,
   api_task: /Ready for box detection True/,
-  api_rename: /FROG.*LIZARD.*BIRD/s,
-  api_move_class: /test\s+4/,
-  api_move_group: /val\s+2/,
+  api_rename: /0 frog → FROG.*2 bird → BIRD/s,
+  api_move_class: /Before.*'train': 12.*After.*'test': 4/s,
+  api_move_group: /Before.*'train': 12.*After.*'val': 2/s,
   balance: /images: 9 /,
 };
 
@@ -79,6 +80,7 @@ try {
     ['/inference/predict/', 'models/reference', /task = "segment"[\s\S]*reference = dataset.export/],
     ['/api/model/', 'models/predict_files', /model = Model\("animals-model.zip"\)[\s\S]*dataset = Dataset.open\("dataset"\)[\s\S]*predictions = model.predict/],
     ['/plotting/reports/', 'data/report', /planned.export[\s\S]*original.compare/],
+    ['/loading/validation/', 'data/duplicates', /copytree\("animals-split"[\s\S]*deep=True[\s\S]*duplicate_splits=/],
   ]) {
     await page.goto(url + path);
     if (path === '/inference/models/' || path === '/api/model/') {
@@ -92,6 +94,9 @@ try {
     const href = await card.locator('a[download][href^="/examples/"]').getAttribute('href');
     const script = await readFile(resolve(root, '.' + href), 'utf8');
     assert.match(script, pattern);
+    if (name === 'data/duplicates') {
+      assert.doesNotMatch(await card.locator('.operation').innerText(), /copytree|shutil/);
+    }
     const direct = card.locator('[data-copy-code]');
     if (await direct.count()) {
       await direct.click();
@@ -184,7 +189,7 @@ try {
   const live = page.locator('[data-example="data/validate"]');
   await checkTip(live, '/api/dataset/', /Class[\s\S]*Dataset/);
   await checkTip(live, '/api/dataset/#open', /Method[\s\S]*Dataset\.open/);
-  await checkTip(live, '/api/dataset/#open-deep', /deep: bool = False/);
+  await checkTip(live, '/api/dataset/#assert_trainable-backend', /backend: bool/);
   const input = live.locator('.cm-content');
   const choices = page.locator('.cm-tooltip-autocomplete .cm-completionLabel');
   async function edit(text) {
@@ -230,6 +235,7 @@ try {
 
   // Check every distinct live program in the built pages, including the homepage.
   const cases = new Map();
+  let chartRun = false;
   for await (const file of glob('**/index.html', {cwd: root})) {
     const html = await readFile(resolve(root, file), 'utf8');
     for (const match of html.matchAll(/data-example="([^"]+)"[^>]*>\s*<div class="live"/g)) {
@@ -245,17 +251,20 @@ try {
     assert.equal(downloads, before, 'Python was fetched before Run');
     for (const name of names) {
       const block = page.locator(`[data-example="data/${name}"]`).first();
-      const output = block.locator('pre');
+      const output = block.locator('pre[data-status]');
       const sample = await output.textContent();
       if (name === 'open') assert(sample, 'The opening example needs sample output');
       const run = block.locator('[data-run]');
-      if (name === 'visualize') {
-        assert.equal(chartRequests, 0, 'Plot renderer was not lazy');
+      if (name === 'visualize' || name === 'api_repair') {
+        if (!chartRun) assert.equal(chartRequests, 0, 'Plot renderer was not lazy');
+        chartRun = true;
+        const repair = name === 'api_repair';
+        const path = repair ? '/figures/data/repair.png' : '/figures/data/annotations.png';
         const preview = block.locator('.plots img');
-        assert.equal(await preview.getAttribute('src'), '/figures/data/annotations.png');
+        assert.equal(await preview.getAttribute('src'), path);
         await preview.scrollIntoViewIfNeeded();
         await preview.evaluate(img => img.decode());
-        assert.equal(await preview.evaluate(img => img.naturalWidth), 1828);
+        assert.equal(await preview.evaluate(img => img.naturalWidth), repair ? 1804 : 1828);
       } else {
         assert(sample, `Missing initial output for ${name}`);
       }
@@ -265,12 +274,12 @@ try {
       assert.equal(await output.getAttribute('data-status'), 'done', result);
       assert.doesNotMatch(result, /TqdmMonitorWarning|Traceback/);
       // group_by is a Python lambda. Its fingerprint depends on the interpreter.
-      const comparable = text => ['dry_run', 'api_move_class', 'api_move_group'].includes(name)
+      const comparable = text => name === 'dry_run'
         ? text.replace(/^(Dataset 'animals__[\w-]+?__)[a-f0-9]{8}(?=__|')/, '$1…') : text;
       if (sample) assert.equal(comparable(await output.textContent()), comparable(sample));
       assert.match(result, expected[name]);
       console.log(`Verified browser example ${name}`);
-      if (name === 'visualize') {
+      if (name === 'visualize' || name === 'api_repair') {
         assert(chartRequests > 0, 'Expected the plot renderer to load on demand');
         const plots = block.locator('.plots');
         const dimensions = () => plots.locator('img').evaluateAll(async images => Promise.all(
@@ -284,9 +293,27 @@ try {
             return [image.naturalWidth, image.naturalHeight];
           })
         ));
-        assert.deepEqual(await dimensions(), [[1828, 3008]]);
         assert.match(await plots.locator('a[download]').getAttribute('href'), /^blob:/);
         const editor = block.locator('.cm-content');
+        if (name === 'api_repair') {
+          await block.locator('[data-copy]').click();
+          await block.locator('[data-copy]').filter({hasText:'Copied'}).waitFor();
+          assert.match(await page.evaluate(() => navigator.clipboard.readText()),
+            /Dataset\.open\("animals"\)[\s\S]*label\.write_text\([\s\S]*polygon_repair=/);
+          const [[width, height]] = await dimensions();
+          assert(width > 1700 && height > 1000);
+          const code = await editor.innerText();
+          await editor.fill(code.replace('polygon_repair=PolygonRepairConfig()', 'errors="skip"'));
+          await run.click();
+          await block.locator('pre[data-status=done]').waitFor();
+          assert.match(await output.innerText(), /Fixed 0 Skipped 1/);
+          assert((await dimensions())[0][0] < width);
+          await block.locator('[data-reset]').click();
+          assert.equal(await plots.locator('img').getAttribute('src'), '/figures/data/repair.png');
+          assert.equal(await output.textContent(), sample);
+          continue;
+        }
+        assert.deepEqual(await dimensions(), [[1828, 3008]]);
         await editor.fill('from dataset_fixer import Dataset' +
           '\ndataset = Dataset.open("animals")\nprint(dataset.classes)' +
           '\ndataset.visualize(samples=3, zoom=True)\ndataset.visualize(samples=1)');
@@ -355,7 +382,12 @@ try {
   await page.getByRole('tab', {name:'RF-DETR'}).first().click();
   assert.equal(await page.locator('[role=tab][aria-selected=true]').getByText('RF-DETR').count(), 2);
   await page.goto(url + '/training/configure/');
-  assert.equal(await page.getByRole('tab', {name:'RF-DETR'}).getAttribute('aria-selected'), 'true');
+  for (const [label, family] of [['RF-DETR', 'rfdetr'], ['YOLO', 'yolo']]) {
+    if (family === 'yolo') await page.getByRole('tab', {name:label}).last().click();
+    assert.equal(await page.getByRole('tab', {name:label, selected:true}).count(), 2);
+    await page.locator(`[data-example="models/preview_${family}"] img`).waitFor();
+  }
+  await page.getByRole('tab', {name:'RF-DETR'}).last().click();
   await page.goto(url + '/loading/formats/');
   await page.getByRole('tab', {name:'Semantic segmentation'}).click();
   await page.goto(url + '/plotting/datasets/');
@@ -393,7 +425,21 @@ try {
                    await size(sidebar.getByText('Loading / Validation', {exact:true}).first()));
   for (const [width, height] of [[390,844],[1400,900]]) {
     await page.setViewportSize({width,height});
-    for (const path of ['','training/train/', 'api/dataset/', 'plotting/predictions/', 'plotting/datasets/', 'integrations/wandb/', 'inference/models/', 'api/model/']) {
+    for (const path of ['loading/synthetic/', 'api/synthetic/generate/', 'exploration/inspect/']) {
+      await page.goto(url + '/' + path);
+      const result = page.locator('.example-result.paired').first();
+      const image = result.locator('.example-plot img');
+      await image.evaluate(img => { img.loading = 'eager'; return img.decode(); });
+      assert(await image.evaluate(img => img.naturalHeight > img.naturalWidth * 2));
+      const source = await result.locator('.example-source').boundingBox();
+      const plot = await image.boundingBox();
+      if (width === 390) {
+        assert(plot.y >= source.y + source.height && plot.y < source.y + source.height + 24);
+      } else {
+        assert(plot.x >= source.x + source.width && plot.y < source.y + source.height);
+      }
+    }
+    for (const path of ['','loading/validation/', 'training/train/', 'api/dataset/', 'plotting/predictions/', 'plotting/datasets/', 'integrations/wandb/', 'inference/models/', 'api/model/']) {
       await page.goto(url + '/' + path);
       await page.evaluate(() => document.fonts.ready);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Overflow on ${path} at ${width}px`);

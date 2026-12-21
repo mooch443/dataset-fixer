@@ -21,10 +21,6 @@ Export the grid and [draw the labels](/api/dataset/#visualize) on three crops. T
 
 <Example name="data/tiles" />
 
-The script [writes YOLO labels](/api/dataset/#export-format) and [reopens](/api/dataset/#open) each clip dataset from its [YAML file](/api/dataset/#data_yaml). Only the outlines need [`allow_lossy=True`](/api/dataset/#export-allow_lossy) because the polygons can simplify the original shapes.
-
-Counting the [exported tiles](/api/datasettrace/#tiles) gives 35 crops for the photographs and 16 for each type of clip label. Change the [visualization seed](/api/dataset/#visualize-seed) to inspect another set of three crops.
-
 <Tabs syncKey="task">
   <TabItem label="Detection">
     <Figure name="data/tiles-detect" alt="Two overlapping views of a bird followed by a lizard">The first two crops show the same bird. Its head falls outside the first box. The next tile starts 192 pixels farther right, so the head is visible and the tail is clipped.</Figure>
@@ -42,6 +38,10 @@ Counting the [exported tiles](/api/datasettrace/#tiles) gives 35 crops for the p
   </TabItem>
 </Tabs>
 
+The [export](/api/dataset/#export) writes the crops to a new folder for each task. [Reopening](/api/dataset/#open) its [YAML file](/api/dataset/#data_yaml) lets you check the actual labels on disk.
+
+Counting the [exported tiles](/api/datasettrace/#tiles) gives 35 crops for the photographs and 16 for each type of clip label. Change the [visualization seed](/api/dataset/#visualize-seed) to inspect another set of three crops.
+
 ## Augment the training set
 
 Check that a horizontal flip moves the bounding box with the animal.
@@ -52,4 +52,4 @@ Check that a horizontal flip moves the bounding box with the animal.
 
 The [exported dataset](/api/dataset/#export) in `augmented` contains 24 photos, eight of each class. The figure pairs a photo with its transformed copy.
 
-<Figure name="data/augment" alt="An original bird photo and its flipped copy with matching bounding boxes">In the original, the bird faces right. In the copy labeled `__aug-001`, it faces left and the orange box still encloses its tail.</Figure>
+In the original, the bird faces right. In the copy labeled `__aug-001`, it faces left and the orange box still encloses its tail.

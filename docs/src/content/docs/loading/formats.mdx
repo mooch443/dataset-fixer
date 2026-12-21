@@ -36,7 +36,7 @@ The [format](/api/dataset/#format) is `yolo`. The [image directories](/api/datas
     <Example name="data/masks" />
 
     The script generates labeled animals and [exports](/api/dataset/#export) one foreground mask per frame. It reopens the result and prints the [format](/api/dataset/#format) and [mask folders](/api/dataset/#mask_dirs).
-    <Figure name="data/masks" alt="Foreground masks over two generated scenes">A foreground mask tells you where animals are, without distinguishing one animal from another.</Figure>
+    A foreground mask tells you where animals are, without distinguishing one animal from another.
   </TabItem>
   <TabItem label="Pose">
     The [pose example](/loading/synthetic/) marks two points on each animal.
@@ -54,6 +54,6 @@ The [format](/api/dataset/#format) is `yolo`. The [image directories](/api/datas
     <Example name="data/identity" />
 
     [`synthetic.identity`](/api/synthetic/identity/) turns labeled scenes into crops of individual animals. Open the saved [identity manifest](/api/dataset/#open-format) and [reserve one clip](/api/dataset/#holdout) for testing. [`id.stats`](/api/id/stats/) counts the crops [by animal and split](/api/id/stats/#by).
-    <Figure name="data/crops" alt="Three individual crops held out for testing">All three crops come from the reserved clip, clip-0002.</Figure>
+    The table shows eight training crops and four test crops per animal. All three crops in the preview come from the reserved clip, `clip-0002`. Holding out the clip keeps adjacent frames together while letting you test on familiar individuals.
   </TabItem>
 </Tabs>

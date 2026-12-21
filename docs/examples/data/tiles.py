@@ -1,4 +1,4 @@
-from dataset_fixer import Dataset, MarkerStyle, synthetic
+from dataset_fixer import Dataset, synthetic
 
 sources = {"detect": Dataset.open("animals")}
 for task in ("segment", "pose", "polo"):
@@ -21,6 +21,10 @@ for task in ("segment", "pose", "polo"):
 
     sources[task] = Dataset.open(labels.data_yaml)
 
+# %%
+from dataset_fixer import Dataset, MarkerStyle
+
+# Use the sample photos for boxes and the same clips for the other tasks.
 for task, dataset in sources.items():
     plan = dataset.tile(
         tile_size=256,

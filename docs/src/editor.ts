@@ -50,6 +50,7 @@ let cancel: (() => void) | undefined;
 for (const block of document.querySelectorAll<HTMLElement>('.live')) {
   const input = block.querySelector('textarea')!;
   const original = input.value;
+  const program = () => (block.dataset.setup ?? '') + view.state.doc.toString();
   const output = block.querySelector('pre')!;
   const sample = output.textContent || '';
   const report = block.querySelector<HTMLAnchorElement>('.report');
@@ -166,12 +167,12 @@ for (const block of document.querySelectorAll<HTMLElement>('.live')) {
         finish(data.text || 'Done', data.status, data.plot);
       }
     };
-    worker.postMessage({ source: view.state.doc.toString(), runtime: block.dataset.runtime,
+    worker.postMessage({ source: program(), runtime: block.dataset.runtime,
       packages: block.dataset.packages!.split(',') });
   };
   copy.onclick = async () => {
     try {
-      await navigator.clipboard.writeText(view.state.doc.toString());
+      await navigator.clipboard.writeText(program());
       copy.textContent = 'Copied';
       setTimeout(() => { copy.textContent = 'Copy'; }, 1400);
     } catch {

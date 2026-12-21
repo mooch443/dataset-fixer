@@ -10,11 +10,14 @@ Adjacent frames often look alike. If one goes into training and the other into v
 
 ## Keep groups together
 
-Here [`group_by`](/api/dataset/#split-group_by) uses the parent folder as the group name. If your photos are organized by species, choose a recording or camera ID instead.
+Does a 50/50 split keep related frames apart? Use the same photos, [ratios](/api/dataset/#split-ratios) and [seed](/api/dataset/#split-seed) twice. Change only how the images are grouped.
 
 <Example name="data/split" live />
 
-[`Dataset.split`](/api/dataset/#split) puts three pairs in each split. The printed groups come from the last step in [`planned.history`](/api/dataset/#history). The two `bird-a` photos stay in training. Both `bird-b` photos move to validation.
+- **By photo.** Every folder contributes a photo to both sets. The image counts look balanced, but all six pairs are separated.
+- **By folder.** [`group_by`](/api/dataset/#split-group_by) keeps each pair together. The assignments in [`planned.history`](/api/dataset/#history) show both `bird-a` photos in training and both `bird-b` photos in validation. No folder spans the two sets.
+
+Here the parent folder stands in for a recording. If your folders are species names, use a recording or camera ID as the grouping key instead.
 
 Try changing the [weights](/api/dataset/#split-ratios) to `0.8` and `0.2`. Six pairs can only approximate an 80/20 split. The [export](/exploration/export/#write-a-dataset-locally) and [comparison](/plotting/reports/#compare-a-transformation) scripts each recreate the original 50/50 split.
 

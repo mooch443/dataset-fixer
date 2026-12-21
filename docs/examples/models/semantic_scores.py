@@ -11,4 +11,9 @@ masks = replace(predictions, records=(frame,))
 try:
     masks.as_semantic(prediction_threshold=0.75)
 except PredictionScoreUnavailableError as error:
-    print("Cannot change the threshold", error.reason)
+    reason = error.reason
+    print("Cannot change the threshold", reason)
+
+# Reuse the original probabilities to make new masks without another prediction.
+updated = predictions.as_semantic(prediction_threshold=0.75)
+print("Masks at 0.75", len(updated))

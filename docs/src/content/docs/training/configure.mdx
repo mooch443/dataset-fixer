@@ -3,7 +3,6 @@ title: "Configuration and augmentation"
 description: "Set the input size and batch size, then preview training augmentations."
 ---
 
-import Figure from '../../../components/Figure.astro';
 import Example from '../../../components/Example.astro';
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
@@ -36,9 +35,51 @@ Each [training script](/training/train/#fit-the-model) includes its own copy of 
   </TabItem>
 </Tabs>
 
+## Choose an augmentation mode
+
+For fresh variations each epoch, pass [`augmentations`](/api/train/#augmentations) to training. To inspect the pipeline first, pass the same value to [`Dataset.visualize`](/api/dataset/#visualize-augmentations). To reuse the same transformed images across runs, [save augmented copies](#save-augmented-photos).
+
+| Backend | What you can pass | How to disable custom transforms |
+| --- | --- | --- |
+| YOLO | Albumentations list, or an options dictionary with the list under `"augmentations"` | `[]` removes the Albumentations stage. Configure mosaic, flips and color jitter separately. |
+| RF-DETR | Albumentations list with the default CPU augmentation backend, or a dictionary of transform names and parameters | `[]` or `{}` disables the configurable transforms. Resizing and normalization still run. |
+| Identification | Albumentations list or `Compose` on the cropped images | `[]` turns off crop augmentation. |
+| nnU-Net | A callable that takes the native pipeline and returns the customized pipeline | Remove the unwanted operations in the callable. |
+
+Omit `augmentations` or pass `None` to keep the backend's configured defaults. [`augmentation_samples=0`](/api/trainingconfig/#augmentation_samples) skips the automatic preview only. The [POLO example](/training/train/#point-localization) uses the fork's own trainer and settings.
+
+## Share transforms between YOLO and RF-DETR
+
+Suppose your camera can face any direction and the exposure varies between clips. Use the same list with a YOLO or RF-DETR [bundle](/training/train/#fine-tune-an-existing-model). The sample script creates `dataset/` and `animals-model.zip` locally.
+
+<Example name="models/fine_tune_files" />
+
+- `rotate=(-180, 180)` samples an angle each time. A single number such as `rotate=359` applies the same angle every time.
+- The first `OneOf` runs on 60% of images on average. Its two choices have equal weights, so gamma and color jitter each have a 30% chance. The second group adds blur or noise with a combined probability of 25%. Both groups can run on one image.
+- [`augmentation_samples=1`](/api/trainingconfig/#augmentation_samples) saves one original and augmented pair in `adapted/augmentations.png`. Check the boxes near the edges. YOLO's default mosaic can bring animals from other frames into the preview.
+
+RF-DETR 1.8.3 forces `OneOf` and `Sequential` to run every time in its native dictionary format. With the shared list, dataset-fixer applies the group's probability before running it and keeps the original choice weights. A weighted `OneOf` or `Sequential` nested directly inside another `OneOf` is rejected if its weight cannot be preserved.
+
 ## Preview training augmentations
 
-The short run disables previews with [`augmentation_samples=0`](/api/trainingconfig/#augmentation_samples). Change this to `3` in the training script to see three original images beside their transformed versions. Check that the labels move with the animals.
+These [pose](/loading/synthetic/) examples rotate a frame without training. Check that the head and tail labels follow each animal. The two backends sample angles independently.
+
+<Tabs syncKey="model">
+  <TabItem label="YOLO">
+    Keep the Albumentations list under `"augmentations"` when you also need YOLO options. Here we turn off mosaic, horizontal flips, scaling and translation to isolate the rotation.
+
+    <Example name="models/preview_yolo" />
+
+    Set `mosaic` to `1.0` to mix frames. During training, `close_mosaic` sets how many final epochs run without mosaic. If your list handles color changes, set `hsv_h`, `hsv_s` and `hsv_v` to zero as well.
+  </TabItem>
+  <TabItem label="RF-DETR">
+    Each key names a transform. The value holds its parameters. Pass only the list from a YOLO configuration as `augmentations=options["augmentations"]` when switching to RF-DETR, or use the native form below.
+
+    <Example name="models/preview_rfdetr" />
+
+    [`type`](/api/dataset/#visualize-type) selects RF-DETR. The CPU augmentation setting also works when the model trains on a GPU. Horizontal flips for pose require left/right keypoint pairs. Leave the flip out if the dataset has no pairs.
+  </TabItem>
+</Tabs>
 
 ## Save augmented photos
 
@@ -46,4 +87,4 @@ To inspect exactly what will go into the training folder, [save augmented copies
 
 <Example name="data/augment" />
 
-<Figure name="data/augment" alt="The same bird before and after a horizontal flip">The orange box follows the bird as it changes direction. Keeping the [originals](/api/dataset/#augment-include_original) and adding [one copy](/api/dataset/#augment-copies) per photo gives 24 labeled images.</Figure>
+The orange box follows the bird as it changes direction. Keeping the [originals](/api/dataset/#augment-include_original) and adding [one copy](/api/dataset/#augment-copies) per photo gives 24 labeled images.

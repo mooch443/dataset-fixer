@@ -10,12 +10,14 @@ scenes = synthetic.generate(
     seed=42,
 )
 
-print(scenes)
+print("Frames", len(scenes.trace().samples))
 scenes.visualize(
     samples=2,
-    columns=2,
+    columns=1,
     panel_size=4,
+    zoom=True,
     markers=MarkerStyle(
+        show_boxes=False,
         show_labels=False,
         keypoint_colors={
             "head": "yellow",

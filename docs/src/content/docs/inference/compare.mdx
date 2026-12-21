@@ -3,7 +3,6 @@ title: "Comparing models"
 description: "Check one checkpoint, then compare two thresholds on the same validation images."
 ---
 
-import Figure from '../../../components/Figure.astro';
 import Example from '../../../components/Example.astro';
 
 ## Evaluate a checkpoint
@@ -28,13 +27,16 @@ For two different checkpoints, [`Model.load_many`](/api/model/#load_many) also a
 
 ## Compare the masks
 
-Look for foreground pixels that disappear at a higher threshold.
+Can this checkpoint separate animals from the background? Try the same six validation frames at two cutoffs.
 
 <Example name="models/collection_preview" />
 
-The complete script trains a semantic segmentation model and assigns two thresholds to the same checkpoint. [`models.visualize`](/api/modelcollection/#visualize) places both predictions beside the labeled foreground in a single frame.
+[`models.configure`](/api/modelcollection/#configure) changes only the [foreground cutoff](/api/model/#prediction_threshold). The [preview](/api/modelcollection/#visualize) shows one frame. The counts cover all six.
 
-<Figure name="models/thresholds" alt="Original frame, labeled foreground and predictions at two cutoffs">Compare each predicted outline with the ground truth (GT). Dice and IoU measure overlap. Zero means the prediction and the label share no foreground pixels.</Figure>
+- At **0.45**, the loose mask covers all 294,912 pixels, including the water. In the third panel, look for the outline along the frame edge.
+- At **0.65**, the strict mask is empty. The fourth panel has no predicted outline, though the reference mask shows three animals.
+
+Neither setting isolates the animals. Check the [score range](/api/imageprediction/#foreground_score_map) before trying more cutoffs. This one-epoch model gives nearly the same score to every pixel.
 
 ## Prediction cache
 

@@ -4,14 +4,24 @@ description: "Inspect a validated dataset and select a reproducible view without
 ---
 
 import Example from '../../../components/Example.astro';
-import Figure from '../../../components/Figure.astro';
 
-Inspect three labeled photos before deciding which images to keep.
+## Find tiles with point labels
+
+A crop can contain part of an animal without a usable POLO label. The complete script generates [four frames](/api/synthetic/generate/) and opens their [POLO labels](/api/dataset/#open-task). Keep the background crops in the export, then choose which ones to inspect.
+
+<Example name="data/filter_tiles" />
+
+- [Keeping all tiles](/api/dataset/#tile-negative_tiles) gives 24 crops. The [filter](/api/dataset/#filter-gt_annotated) leaves 12 with labels. The [sample](/api/dataset/#sample) draws three from those 12.
+- In the preview, each circle marks the position and radius of an animal. Change `gt_annotated=True` to `False` to review crops with no labels. Check the edges for animals that were cut off. The exported tiles stay intact.
+
+## Inspect a mix of species
+
+Return to the [12 camera-trap photos](/loading/open/#sample-data) to check which class each box represents.
 
 <Example name="data/inspect_samples" />
 
-Use [`Dataset.filter`](/api/dataset/#filter) with [`gt_annotated=True`](/api/dataset/#filter-gt_annotated) to keep labeled training images. Then [sample three photos](/api/dataset/#sample-n) from the [camera-trap dataset](/loading/open/#sample-data).
+All 12 photos have labels. The [sample size](/api/dataset/#sample-n) limits the preview to three.
 
-<Figure name="data/selection" alt="Three sampled camera-trap photographs with their annotated boxes">Read the labels using [`sample.classes`](/api/dataset/#classes). From left to right they are `2` for bird, `0` for frog and `1` for lizard.</Figure>
+Read the labels using [`sample.classes`](/api/dataset/#classes). From top to bottom they are `2` for bird, `0` for frog and `1` for lizard.
 
 Change the [sampling seed](/api/dataset/#sample-seed) to inspect another selection. Both [`filter`](/api/dataset/#filter) and [`sample`](/api/dataset/#sample) return a [`Dataset`](/api/dataset/) that points to the original files, so trying a new selection leaves all 12 photos in place.

@@ -51,8 +51,7 @@ starlight-tabs .tablist-wrapper li.tab a[role=tab]:focus-visible {
 
 .sl-markdown-content td > span[id] { scroll-margin-block-start: 9rem; }
 .sl-markdown-content tr:has(:target) { background:var(--sl-color-accent-low); }
-.sl-markdown-content .api-plot { display:block; margin-block:1rem; }
-.sl-markdown-content .api-plot img { display:block; max-height:26rem; object-fit:contain; }
+.sl-markdown-content figure > a > img { display:block; max-height:40rem; margin-inline:auto; object-fit:contain; }
 .sl-markdown-content a[download][href^="/examples/"] { font-size:.9rem; font-weight:550; }
 
 .sl-markdown-content .example-actions { font-size:.88rem; margin-block:.65rem 1.4rem; }

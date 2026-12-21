@@ -12,10 +12,10 @@ augmented = dataset.augment(
 )
 
 saved = augmented.export(destination="augmented")
-print(saved)
+print("Photos after augmentation", len(saved.trace().samples))
 saved.visualize(
     samples=2,
-    columns=2,
+    columns=1,
     seed=485,
     label_fn=lambda path: path.stem,
     destination="augment.png",

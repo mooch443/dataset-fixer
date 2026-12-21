@@ -59,7 +59,7 @@ function fence(language: string, value: string) {
   return ['```' + language, value.trimEnd(), '```'].join('\n');
 }
 
-function example(name: string, apiKey: string | undefined, live: boolean, seen: Set<string>) {
+function example(name: string, apiKey: string | undefined, seen: Set<string>) {
   const program = programs[name as keyof typeof programs];
   const download = apiKey ?? name.replace('/', '-');
   const sections = [`[Complete Python script](/examples/${download}.py)`];
@@ -74,7 +74,7 @@ function example(name: string, apiKey: string | undefined, live: boolean, seen: 
   if (!seen.has(name)) {
     sections.push(fence('python', program.script));
     if (outputs[name]) sections.push('Sample output for this operation', fence('text', outputs[name]));
-    if (live && program.plot) sections.push(`![${program.plot[1]}](/figures/${program.plot[0]}.png)`);
+    if (program.plot) sections.push(`![${program.plot[1]}](/figures/${program.plot[0]}.png)`);
     seen.add(name);
   }
   return sections.join('\n\n');
@@ -97,7 +97,7 @@ function render(page: Page, seen: Set<string>) {
     // Normalize layout whitespace before inserting executable scripts and printouts.
     .replace(/\n{3,}/g, '\n\n')
     .replace(/<Example name="([^"]+)"(?: apiKey="([^"]+)")?( live)? \/>/g,
-      (_, name, key, live) => example(name, key, !!live, seen))
+      (_, name, key) => example(name, key, seen))
     .replace(/\]\(([#/][^)\s]*)\)/g, (_, path) => {
       const target = new URL(path, url(page));
       // Exact parameter and member fragments are defined on the HTML page.

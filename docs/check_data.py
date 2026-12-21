@@ -126,9 +126,13 @@ def check_plot(filename, expected_size, publish):
     def check_size(image, size):
         # Font metrics affect the trimmed height of native chart reports.
         tolerance = 4 if filename in ("overview.png", "comparison.png", "annotations.png") else 0
-        if filename == "duplicate.png":
+        if filename in ("duplicate.png", "repair.png"):
             # The audit title sets the width on hosts with a wide default font.
             assert abs(image.width - size[0]) <= 105 and abs(image.height - size[1]) <= 4, image.size
+            return
+        if size[0] in (596, 644):
+            # A single column can widen to fit the task name (semantic masks).
+            assert abs(image.width - size[0]) <= 60 and abs(image.height - size[1]) <= 6, image.size
             return
         assert image.width == size[0] and abs(image.height - size[1]) <= tolerance, (filename, image.size, size)
 
@@ -140,7 +144,7 @@ def check_plot(filename, expected_size, publish):
         if publish is None:  # Additional input geometries have no published screenshots.
             return
         image = image.convert("RGB")
-        if filename not in ("overview.png", "comparison.png", "annotations.png"):
+        if filename.startswith("tiles-") or filename in ("segment.png", "polo.png", "duplicate.png"):
             image.thumbnail((1152, 1152), Image.Resampling.LANCZOS)
         if publish:
             image.save(FIGURES / filename, optimize=True)
@@ -164,11 +168,13 @@ def check_shared(task, publish=None):
             (group, f"IMG-{frame}.jpeg"): [group.split("-")[0]]
             for group, frames in GROUPS.items() for frame in frames
         }
-    audit = run("validate")["audit"]
-    assert audit["status"] == "passed"
+    validation = run("validate")
+    assert validation["issue"].value == "val"
+    assert validation["dataset"].splits == ("train",)
     sample = run("inspect_samples")["sample"]
     assert sample.splits == ("train",)
-    check_plot("selection.png", (1828, 782), publish)
+    assert dataset.filter(gt_annotated=True).manifest["view"]["n"] == len(dataset._samples)
+    check_plot("selection.png", (596, 2266), publish)
     if task == "detect":
         # Capture the same in-memory chart a notebook displays, using the native renderer.
         from dataset_fixer import static_rendering
@@ -182,7 +188,7 @@ def check_shared(task, publish=None):
     else:
         run("visualize")
     run("plot")
-    check_plot("preview.png", (1828, 782), publish)
+    check_plot("preview.png", (596, 2266), publish)
     overview_size = (2400, 2126)
     if task != "detect":
         # Exports already include a report. Dataset.report reuses it at its original size.
@@ -207,11 +213,12 @@ def check_shared(task, publish=None):
     balanced = run("balance")["balanced"]
     assert balanced.history[-1]["settings"]["target"] == 3
     run("customize")
-    check_plot("detail.png", (1828, 746), publish)
+    check_plot("detail.png", (596, 2158), publish)
     saved = run("export")["saved"]
     assert saved.training_ready and saved.data_yaml.is_file()
     assert len(saved.trace().samples) == 2 * len(groups)
     duplicates = run("duplicates")
+    assert "Byte-identical images" in duplicates["issue"].message
     clean = duplicates["clean"]
     assert clean.validation_audit["counts_by_category"] == {"Resolved cross-split duplicate": 1}
     assert "kept" in clean.warnings[0] and "excluded" in clean.warnings[0]
@@ -231,7 +238,7 @@ def check_shared(task, publish=None):
             image.verify()
     augmented = run("augment")["saved"]
     assert len(augmented.trace().samples) == 4 * len(groups)
-    check_plot("augment.png", (1212, 746), publish)
+    check_plot("augment.png", (596, 1452), publish)
 
 
 def check(publish):
@@ -252,35 +259,53 @@ def check(publish):
     check_shared("detect", publish)
     data_usage.check_trace(run)
     data_usage.check_shared(run, "detect")
-    assert run("api_invalid")["issue"].value == 99
-    repaired = run("api_repair")["repaired"]
-    assert repaired.validation_audit["status"] == "passed_with_fixes"
-    run("tiles")
+    invalid = run("api_invalid")
+    assert invalid["issue"].value == 99
+    assert invalid["partial"].validation_audit["skipped_count"] == 1
+    assert invalid["corrected"].validation_audit["status"] == "passed"
+    repair = run("api_repair")
+    assert "self-intersecting" in repair["issue"].message
+    audit = repair["audit"]
+    assert audit["fixed_count"] == 1 and audit["skipped_count"] == 0
+    shutil.copyfile(audit["visualization"], "repair.png")
+    check_plot("repair.png", (1804, 1126), publish)
+    # The same on-disk label must still fail validation after in-memory repair.
     from dataset_fixer import Dataset
+    skipped = Dataset.open(repair["root"], task="segment", errors="skip")
+    assert skipped.validation_audit["skipped_count"] == 1
+    assert not skipped._samples[0].annotations and repair["result"]._samples[0].annotations
+    points = run("filter_tiles")
+    assert len(points["tiles"].trace().tiles) == 24
+    assert points["labeled"].manifest["view"]["n"] == 12
+    assert all(sample.annotations for sample in points["sample"]._samples)
+    check_plot("points.png", (596, 2266), publish)
+    run("tiles")
     for task in ("detect", "segment", "pose", "polo"):
         tiles = Dataset.open(f"tiles-{task}")
         assert tiles.task.value == task
         assert len(tiles.trace().tiles) == (35 if task == "detect" else 16)
         check_plot(f"tiles-{task}.png", (1828, 746), publish)
     pose = run("synthetic")["scenes"]
-    assert pose.task.value == "pose"
-    check_plot("pose.png", (1596, 974), publish)
+    assert pose.task.value == "pose" and len(pose.trace().samples) == 12
+    check_plot("pose.png", (788, 1908), publish)
     run("views")
     check_plot("segment.png", (1596, 938), publish)
     check_plot("polo.png", (1596, 938), publish)
     held_out = run("identity")["held_out"]
     assert set(held_out.splits) == {"train", "test"}
     assert id.stats(held_out, by="clip_id").clips.sum() == 3
-    check_plot("crops.png", (1828, 790), publish)
+    check_plot("crops.png", (596, 2290), publish)
     sampled = run("sampling")["balanced"]
     assert set(sampled.splits) == {"train", "val"}
     portable = run("export_identity")["portable"]
     assert len(list((portable.location / "images").glob("*.png"))) == id.stats(held_out).samples.sum()
-    exports = run("formats")["exports"]
+    formats = run("formats")
+    assert "cannot be represented as one YOLO polygon" in formats["issue"].message
+    exports = formats["exports"]
     assert exports["yolo"].data_yaml.is_file() and exports["semantic_masks"].mask_dirs
     masks = run("masks")["dataset"]
     assert masks.format == "semantic_masks"
-    check_plot("masks.png", (1212, 782), publish)
+    check_plot("masks.png", (644, 1524), publish)
 
     data_usage.check(run)
 

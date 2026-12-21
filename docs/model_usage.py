@@ -50,11 +50,11 @@ USAGE = {
                                 "models/collection_predict", COMPARED),
     "ModelCollection.iter_predictions": ("Count images for one model at a time and release it before loading the next.",
                                          "models/stream", COMPARED),
-    "ModelCollection.visualize": ("Compare the reference outlines with the two prediction panels, first the default cutoff and then 0.65.",
-                                  "models/collection_preview", COMPARED),
-    "ImagePrediction.foreground_score_map": ("Find the highest foreground score in each validation frame.",
+    "ModelCollection.visualize": ("Check how much foreground survives a change in cutoff from 0.45 to 0.65.",
+                                  "models/collection_preview", PREDICTED),
+    "ImagePrediction.foreground_score_map": ("Check the range of foreground scores before applying a cutoff.",
                                              "models/foreground", PREDICTED),
-    "PredictionResult.as_semantic": ("Combine the animal outlines and count the foreground pixels at a cutoff of 0.5.",
+    "PredictionResult.as_semantic": ("Count foreground pixels at two cutoffs without running inference again.",
                                      "models/foreground", PREDICTED),
     "PredictionResult.save": ("Save the validation predictions and locate the manifest.",
                               "models/save_predictions", PREDICTED),
@@ -83,8 +83,8 @@ USAGE = {
 }
 
 TASKS = {
-    "ImagePrediction.foreground_score_map": "segment",
-    "PredictionResult.as_semantic": "segment",
+    "ImagePrediction.foreground_score_map": "semantic_segment",
+    "PredictionResult.as_semantic": "semantic_segment",
     "ModelCollection.visualize": "semantic_segment",
     "calibrate_prediction_thresholds": "segment",
 }
@@ -187,8 +187,9 @@ EXPLANATIONS = {
                      "The [unload option](/api/modelcollection/#iter_predictions-unload) frees each runtime in turn.",
     "models/collection_preview": "Compare the last two panels of the [saved figure](/api/modelcollection/#visualize-destination) "
                                  "to see which pixels disappear at the stricter cutoff.",
-    "models/foreground": "Each row pairs the number of pixels above the [cutoff](/api/predictionresult/#as_semantic-prediction_threshold) "
-                         "with the highest foreground score in the frame.",
+    "models/foreground": "Compare the [score range](/api/imageprediction/#foreground_score_map) with each "
+                         "[cutoff](/api/predictionresult/#as_semantic-prediction_threshold). If the cutoff is above the maximum, "
+                         "the mask is empty. Below the minimum, even the background becomes foreground.",
     "models/save_predictions": "The printed path locates the manifest in the [export folder](/api/predictionresult/#save-destination).",
     "models/predict": "The first value counts the six validation images. The second gives the "
                       "[inference time](/api/predictionresult/#summary) in seconds for the whole split.",

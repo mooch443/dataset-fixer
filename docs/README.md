@@ -12,6 +12,10 @@ The build uses the repository test interpreter when available and otherwise `pyt
 
 ## Edit content
 
+Start with a decision someone actually needs to make. For ordinary operations, vary one choice on the same input and show the consequence in the output or plot. Use a task that makes the distinction visible, including pose, POLO, masks or identity crops where appropriate. Avoid examples that only echo settings or filter away nothing. Put the generated figure beside the operation and sample output, before the explanation. Use a single column for stacked frames and keep comparison panels together.
+
+For validation, repair and recovery examples, start with a real failure on disposable data. Catch the specific error, show the diagnostic, then demonstrate the supported recovery. Explain what skipping would discard, what stays on disk and when a manual correction is necessary. Test both outcomes. Keep file copying and other fixture setup in the downloadable script. Use a Python `# %%` cell boundary before the operation to hide setup and a short comment to describe the input. The live editor runs and copies the setup with the visible code. A second boundary can hide native figure-saving steps.
+
 Check each new feature or API change against the guides, examples, signatures and printed results. The reference generator also builds the hover and keyboard previews from the same parameter descriptions, types and defaults. Try the affected links in the local preview.
 
 The site publishes [an agent index](https://fixer.potoo.dev/llms.txt), [all documentation in one file](https://fixer.potoo.dev/llms-full.txt) and a Markdown version of each page at its URL plus `index.md`. These come from the same content as the reader-facing pages. Page headers advertise the index and the alternate Markdown URL. The footer links work without JavaScript. Keep the generated files out of version control.
@@ -45,6 +49,8 @@ To prepare a release, update the tag at the end of the [quickstart install comma
 Publish the entire generated `python/` directory. It includes the browser source ZIP, license files from the selected revision, third-party notices and about 116 MiB of library sources. Running an example only downloads the runtime and example files it needs.
 
 ## Publish to Netcup
+
+Use the contents of `build/fixer.potoo.dev/` directly. On macOS, `make docs` and `make docs-check` exclude this generated folder from File Provider sync before copying the verified site. This prevents earlier builds from reappearing as numbered copies such as `index 2.html`. The source files remain synced. Rebuild locally on each Mac where you need the upload folder.
 
 1. Create `fixer.potoo.dev` in the hosting panel and give it a dedicated [document root](https://www.netcup.com/en/helpcenter/documentation/web-hosting/hosting-settings), for example `/fixer.potoo.dev` relative to the webhosting account. On a self-managed server the equivalent is `/var/www/fixer.potoo.dev`. Keep other domains in separate folders.
 2. In the authoritative DNS for `potoo.dev` check that `fixer` resolves to the hosting service. Set its A record to the web server IPv4 address and add AAAA only for a configured IPv6 address. Use the hosting provider's target if it specifies a CNAME instead. Check existing wildcard records first.

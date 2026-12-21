@@ -15,22 +15,22 @@ Try `dataset.visualize(samples=3, zoom=True)` to [select three photos](/api/data
 
 ## Save a preview locally
 
-Save a row of annotated photos so you can inspect the boxes offline.
+Save three annotated photos so you can inspect the boxes offline.
 
 <Example name="data/plot" />
 
-Print the [class names](/api/dataset/#classes) and arrange [three images](/api/dataset/#visualize-samples) in [one row](/api/dataset/#visualize-columns). The script saves [`preview.png`](/api/dataset/#visualize-destination).
+Print the [class names](/api/dataset/#classes) and arrange [three images](/api/dataset/#visualize-samples) in [one column](/api/dataset/#visualize-columns). The script saves [`preview.png`](/api/dataset/#visualize-destination).
 
 ## Read the overlay
 
-The detection tab shows the photos from the code above. The other tabs use generated scenes. Select a figure to open it at full size.
+Compare the box labels above with the other tasks. Select a figure to open it at full size.
 
 <Tabs syncKey="task">
   <TabItem label="Detection">
-    <Figure name="data/preview" alt="Lizard, bird and frog in annotated camera-trap frames">Class 0 is the tiny frog on the right. [Zoom in to check its box](/plotting/style/).</Figure>
+    <Figure name="data/detail" alt="The same three photos zoomed in around the lime boxes">The tiny frog at the bottom of the [saved preview](#save-a-preview-locally) is easier to check [after zooming in](/plotting/style/). Its class is still 0.</Figure>
   </TabItem>
   <TabItem label="Instance segmentation">
-    <Figure name="data/segment" alt="Instance polygons around generated animals">Follow the lime contour around the legs of each animal. [Recreate the outlines](#recreate-the-instance-and-polo-views).</Figure>
+    <Figure name="data/tiles-segment" alt="Three crops with clipped instance outlines">In the last [crop](/exploration/transform/#check-the-cropped-labels), an outline stops at the left edge. Compare it with the [uncropped outlines](#recreate-the-instance-and-polo-views).</Figure>
   </TabItem>
   <TabItem label="Semantic segmentation">
     The [semantic segmentation example](/loading/formats/#read-labels) generates the foreground masks shown here.
@@ -43,7 +43,7 @@ The detection tab shows the photos from the code above. The other tabs use gener
     <Figure name="data/pose" alt="Yellow head and cyan tail keypoints">Each yellow head point should be near the eyes.</Figure>
   </TabItem>
   <TabItem label="POLO">
-    <Figure name="data/polo" alt="Localizations on synthetic animals">The diamonds mark centers. [Recreate the circles and outlines](#recreate-the-instance-and-polo-views) to compare them.</Figure>
+    <Figure name="data/tiles-polo" alt="Three crops showing only complete POLO circles">The last [crop](/exploration/transform/#check-the-cropped-labels) has one complete circle. Compare it with the instance segmentation tab, where clipped outlines survive.</Figure>
   </TabItem>
   <TabItem label="Identification">
     The [identification example](/loading/formats/#read-labels) creates these crops from one clip.
@@ -58,4 +58,8 @@ Use the same [seed](/api/synthetic/generate/#seed) so the animals stay in the sa
 
 <Example name="data/views" />
 
-The printout shows the same [format](/api/dataset/#format), `coco`, and [class](/api/dataset/#classes), `individual`, for both tasks. Compare the animal at the top center of the blue frame in the two [overlays](#read-the-overlay). The outline follows its legs. The circle describes its location and size.
+<Figure name="data/segment" alt="Lime outlines around each generated animal">Instance segmentation follows the visible boundary of each animal.</Figure>
+
+<Figure name="data/polo" alt="Center markers and circles on the same animals">POLO replaces each boundary with a center and radius. Look at the legs extending past the circles.</Figure>
+
+The printout shows the same [format](/api/dataset/#format), `coco`, and [class](/api/dataset/#classes), `individual`, for both tasks. Compare the animal at the top center of the blue frame in the two overlays. The outline follows its legs. The circle describes its location and size.

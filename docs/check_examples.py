@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 
 from check_models import TASKS
 from generate_api import CONTENT, GUIDES, SRC
-from scripts.check_links import Page
+from scripts.check_links import OUTPUT, Page
 from previews import assemble
 from usage import PLOTS, RECIPES, RESULT_EXAMPLES, USAGE, backend
 
@@ -85,7 +85,7 @@ def publish_figures(site, generated, outputs):
                     raise ValueError(f"{path}: missing or stale output for {name}")
             elif name not in PLOTS:
                 raise ValueError(f"{path}: no verified preview for {name}")
-            if name in PLOTS and f"/figures/{PLOTS[name][0]}.png" not in page.images:
+            if name in PLOTS and f'src="/figures/{PLOTS[name][0]}.png"' not in card.split('class="example-actions"', 1)[0]:
                 raise ValueError(f"{path}: missing plot preview for {name}")
         for image in page.images:
             if image.startswith("/_astro/mark.") and image.endswith(".svg"):
@@ -113,7 +113,7 @@ def check_runs(runs):
         if task != "polo":
             expected = {"fine_tune"}
             if family in {"yolo", "rfdetr"}:
-                expected.add("fine_tune_files")
+                expected.update({"fine_tune_files", f"preview_{family}"})
             if missing := expected.difference(steps):
                 raise ValueError(f"Missing fine-tuning examples for {family}/{task}: {sorted(missing)}")
     for source, (task, setup) in RECIPES.items():
@@ -127,19 +127,36 @@ def check_runs(runs):
     print(f"Verified {len(required)} examples across {len(runs)} training runs.")
 
 
+def install_site(site, destination):
+    # Public assets can also arrive from a synced source directory. Keep the
+    # last clean upload intact if staging already contains a numbered copy.
+    for path in site.rglob("*"):
+        if re.search(r" [0-9]+(?:\.|$)", path.name):
+            raise ValueError(f"Unexpected numbered file or directory in site: {path.relative_to(site)}")
+
+    # File Provider can restore the *previous* build as numbered copies minutes
+    # after publication. Exclude only the generated upload folder before writing.
+    if destination.resolve() == OUTPUT:
+        destination.mkdir(parents=True, exist_ok=True)
+        if sys.platform == "darwin":
+            subprocess.run(["/usr/bin/xattr", "-w", "com.apple.fileprovider.ignore#P", "1", destination],
+                           check=True)
+        for path in sorted(destination.rglob("*"), reverse=True):
+            if path.is_symlink() or not (site / path.relative_to(destination)).exists():
+                if path.is_dir() and not path.is_symlink():
+                    path.rmdir()
+                else:
+                    path.unlink()
+    shutil.copytree(site, destination, dirs_exist_ok=True)
+
+
 def publish_site(destination, figures, preview):
-    # Build outside the synced checkout. Deleting and recreating the whole
-    # tree in place can leave numbered conflict copies in the upload folder.
     with TemporaryDirectory() as working:
         site = Path(working) / "site"
         subprocess.run(["pnpm", "exec", "astro", "build", "--outDir", site], cwd=DOCS, check=True,
                        env={**os.environ, "FIXER_DOCS_PREVIEWS": str(preview)})
         publish_figures(site, figures, json.loads(preview.read_text()))
-        if destination.resolve() == DOCS.parent / "build" / "fixer.potoo.dev":
-            for path in destination.rglob("*"):
-                if path.is_file() and not (site / path.relative_to(destination)).exists():
-                    path.unlink()
-        shutil.copytree(site, destination, dirs_exist_ok=True)
+        install_site(site, destination)
 
 
 def main():

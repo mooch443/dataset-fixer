@@ -3,7 +3,6 @@ title: "Calibration and identification"
 description: "Compare foreground thresholds and inspect the nearest identity match."
 ---
 
-import Figure from '../../../components/Figure.astro';
 import Example from '../../../components/Example.astro';
 
 ## Tune a foreground threshold
@@ -36,7 +35,7 @@ The largest score matches the [similarity](/api/imageprediction/#similarity) abo
 
 <Example name="models/id_attention" />
 
-<Figure name="models/id-attention" alt="Two animal crops with red and blue patches showing their influence on the identity scores">Red patches favor the predicted animal over its closest rival. Blue patches favor the rival. Check whether the strongest patches fall on the animal or the background.</Figure>
+Red patches favor the predicted animal over its closest rival. Blue patches favor the rival. Check whether the strongest patches fall on the animal or the background.
 
 ## Allow an unknown animal
 

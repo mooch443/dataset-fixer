@@ -65,6 +65,15 @@ def check(family, task, figures):
                 print(name, file=stream)
         return bindings[key]
 
+    def check_grid(path, name, publish):
+        with Image.open(path) as image:
+            low, high = image.convert("L").getextrema()
+            assert image.format == "PNG" and low < high
+            assert 1152 <= image.width <= 1408 and 740 <= image.height <= 900, image.size
+        if figures and publish:
+            figures.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, figures / f"{name}.png")
+
     run("data")
     assert scope["task"] == task
     dataset = scope["dataset"]
@@ -73,6 +82,9 @@ def check(family, task, figures):
         run("train_polo")
         assert scope["native"].task == "locate" and scope["native"].trainer.best.is_file()
     else:
+        if family in {"yolo", "rfdetr"}:
+            run(f"preview_{family}", share=False)
+            check_grid(f"{family}.png", family, task == "pose")
         run("config")
         run(f"train_{family}")
         result = scope["result"]
@@ -91,7 +103,10 @@ def check(family, task, figures):
         run("checkpoints")
         run("save_local")
         if family in {"yolo", "rfdetr"}:
-            check_fine_tuning(run("fine_tune_files", share=False)["adapted"])
+            adapted = run("fine_tune_files", share=False)["adapted"]
+            check_fine_tuning(adapted)
+            grid = adapted.auxiliary_files["training/augmentations.png"]
+            check_grid(grid, "shared", family == "yolo" and task == "detect")
         if family == "yolo" and task == "detect":
             run("local")
             assert scope["model"].kind == "ultralytics"
@@ -135,13 +150,16 @@ def check(family, task, figures):
     if task == "semantic_segment":
         semantic = run("semantic_scores", share=False)
         assert semantic["scores"].cohort_verified
+        assert semantic["reason"] == "missing-probability-maps"
+        assert len(semantic["updated"]) == len(predictions)
     run("wandb_offline")
     assert scope["run"].config["task"] == task
     from model_usage import check
     check(run, scope, task, figures)
     if family == "yolo" and task == "detect":
         run("events")
-        run("cache_errors")
+        recovered = run("cache_errors", share=False)
+        assert recovered["reason"] == "missing" and len(recovered["cached"]) == len(predictions)
         run("predict_files")
         assert scope["predictions"].task == task and len(scope["predictions"]) == len(predictions)
         run("tracking_config")

@@ -4,7 +4,6 @@ description: "Save summary plots and compare the distribution of two datasets."
 ---
 
 import Example from '../../../components/Example.astro';
-import Figure from '../../../components/Figure.astro';
 
 ## Read a dataset report
 
@@ -24,6 +23,6 @@ Verify that splitting the dataset preserved all 12 photos.
 
 The complete script [keeps each pair together during the split](/exploration/split/#keep-groups-together) and creates `animals-split` beside a copy of the `animals` folder. It [compares](/api/dataset/#compare) the two datasets and saves the plot to [`comparison.png`](/api/dataset/#compare-destination).
 
-<Figure name="data/comparison" alt="Comparison of the original 12 training images with the grouped six-image training and validation splits">Six images moved from training to validation. The total is still 12.</Figure>
+Six images moved from training to validation. The total is still 12.
 
 Read the `val` row in [`comparison.splits`](/api/datasetcomparisonresult/#splits) on the returned [`DatasetComparisonResult`](/api/datasetcomparisonresult/). The change from 0 to 6 matches the orange validation bar in the plot.

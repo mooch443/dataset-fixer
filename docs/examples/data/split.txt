@@ -1,3 +1,5 @@
+By photo → 6 folders in both splits
+By folder → 0 folders in both splits
 'bird-a' train 2 images
 'bird-b' val 2 images
 'frog-a' val 2 images

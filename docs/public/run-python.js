@@ -30,7 +30,8 @@ from tqdm import tqdm
 # The WebAssembly runtime has no Python threads for tqdm's optional monitor.
 tqdm.monitor_interval = 0
 import dataset_fixer
-from dataset_fixer import static_rendering
+from dataset_fixer import static_rendering, visualization
+from dataset_fixer.validation_audit import VISUALIZATION_NAME
 # The browser worker can only read labels serially. Keep the public examples
 # identical to the native scripts and leave explicit reader options intact.
 dataset_fixer.Dataset.open.__func__.__kwdefaults__.update(workers=1, progress=False)
@@ -42,6 +43,15 @@ def display_chart(chart, destination=None):
     charts.append(chart.to_json())
 
 static_rendering.display_chart = display_chart
+
+# The native audit saves a PNG as well as displaying the chart. In the
+# browser Vega renders that same chart and provides the PNG download.
+def finish_chart(chart, *, destination, show, overwrite=False):
+    if destination is not None and Path(destination).name == VISUALIZATION_NAME:
+        destination = None
+    static_rendering.finish_chart(chart, destination=destination, show=show, overwrite=overwrite)
+
+visualization.finish_chart = finish_chart
 
 def run_example(code):
     charts.clear()
@@ -72,6 +82,7 @@ self.onmessage = async ({ data }) => {
   const batched = line => {
     // The notebook-style result below replaces the terminal's local PNG path.
     if (/^Visualization: .*\/overview\.png$/.test(line)) return;
+    if (/^Validation (skip|repair|load) audit: /.test(line)) return;
     line = line.replace(/\/tmp\/tmp[\w-]{8}(?=\/|$)/g, '.');
     if (text.length < 32768) text += line.slice(0, 32768 - text.length) + '\n';
   };

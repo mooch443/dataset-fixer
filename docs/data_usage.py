@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 EXPORT = ("data/export",)
 USAGE = {
     "DatasetValidationError": ("Find the label that prevents a dataset from loading.", "data/api_invalid", ()),
-    "PolygonRepairConfig": ("Close narrow slits in polygon outlines before training.", "data/api_repair", ()),
+    "PolygonRepairConfig": ("Repair a self-intersection in a bird outline and inspect the new mask.", "data/api_repair", ()),
     "MarkerStyle": ("Zoom in and check the lime outlines against each animal.", "data/customize", ()),
     "Dataset.open": ("Find out which animals are labeled and how the photos are split.", "data/open", ()),
     "Dataset.trace": ("Find the original path of a bird photo after splitting.", "data/api_trace", EXPORT),
@@ -30,9 +30,9 @@ USAGE = {
     "Dataset.compare": ("Verify that six photos moved to validation and none were lost.", "data/report", EXPORT),
     "Dataset.visualize": ("Check the labeled animals on all 12 training photos.", "data/visualize", ()),
     "Dataset.sample": ("Pick three labeled photos for a repeatable visual check.", "data/inspect_samples", ()),
-    "Dataset.filter": ("Exclude photos without labels before choosing a sample.", "data/inspect_samples", ()),
+    "Dataset.filter": ("Keep only tiles containing a POLO label before sampling.", "data/filter_tiles", ()),
     "Dataset.add": ("Combine two overlapping selections into four distinct photos for review.", "data/api_add", ()),
-    "Dataset.assert_trainable": ("Check the training photos and labels before creating a validation split.", "data/validate", ()),
+    "Dataset.assert_trainable": ("Find a missing validation split before starting training.", "data/validate", ()),
     "DatasetTrace.for_sample": ("Trace a validation photo by its filename.", "data/api_trace", EXPORT),
     "DatasetTrace.summary": ("Review the source folders and sample counts behind the split.", "data/api_trace", EXPORT),
     "Task.parse": ("Check whether the task named “boxes” matches the loaded labels.", "data/api_task", ()),
@@ -51,22 +51,22 @@ EXPLANATIONS = {
         "The [report](/api/dataset/#report) saves their counts and labeled examples to `overview.png`."
     ),
     "data/validate": (
-        "One [worker](/api/dataset/#open-workers) reads the files in sequence. "
-        "[Deep validation](/api/dataset/#open-deep) checks for identical photos across splits. "
-        "With [`errors=\"skip\"`](/api/dataset/#open-errors), the [audit](/api/dataset/#validation_audit) "
-        "counts recoverable failures. [The structural check](/api/dataset/#assert_trainable) "
-        "requires only the [training split](/api/dataset/#assert_trainable-required_splits) and "
-        "skips [Ultralytics checks](/api/dataset/#assert_trainable-backend). All 12 photos pass, so the [warnings](/api/dataset/#warnings) loop prints nothing."
+        "The first [structural check](/api/dataset/#assert_trainable-backend) fails because the sample has "
+        "no validation photos. Restricting [required_splits](/api/dataset/#assert_trainable-required_splits) "
+        "to `train` checks the existing photos only. [Create a validation split](/exploration/split/#keep-groups-together) "
+        "before evaluating a model."
     ),
     "data/api_invalid": (
-        "The copy contains class 99, outside the three valid IDs. "
-        "[`Dataset.open`](/api/dataset/#open) raises [`DatasetValidationError`](/api/datasetvalidationerror/). "
-        "The issue identifies the first bird label and lists the valid IDs 0, 1 and 2."
+        "[`Dataset.open`](/api/dataset/#open) rejects class 99. [Skipping the bad label](/api/dataset/#open-errors) "
+        "leaves the bird in the photo without an annotation. The loader cannot guess the species. "
+        "Restoring the original row with class 2 lets the final check pass."
     ),
     "data/api_repair": (
-        "The export converts three frames to YOLO polygons. "
-        "[`polygon_repair`](/api/dataset/#open-polygon_repair) closes narrow gaps with a three-pixel kernel "
-        "as the loader reads the labels. The audit reads `passed_with_fixes` because the loader repaired the outlines in memory."
+        "The first [open](/api/dataset/#open) rejects the crossing marked in orange. "
+        "[Polygon repair](/api/dataset/#open-polygon_repair) turns every outline into a mask, "
+        "closes narrow gaps and traces new polygons in memory. Inspect the green edge before exporting. "
+        "Try replacing `polygon_repair=PolygonRepairConfig()` with [`errors=\"skip\"`](/api/dataset/#open-errors) "
+        "to keep the photo without its label. [Compare the outcomes](/loading/validation/#fix-a-crossed-polygon)."
     ),
     "data/customize": (
         "The [marker color](/api/markerstyle/#color) sets the lime outlines. "
@@ -85,7 +85,7 @@ EXPLANATIONS = {
     ),
     "data/split": (
         "[`group_by`](/api/dataset/#split-group_by) uses the parent folder as the group name. "
-        "Each printed row accounts for two photos. Three folders go to training and three to validation."
+        "Without grouping, every folder appears in both splits. With grouping, none does. Both plans use the same [seed](/api/dataset/#split-seed)."
     ),
     "data/identity": (
         "[`synthetic.identity`](/api/synthetic/identity/) crops each animal in every frame. "
@@ -136,8 +136,9 @@ EXPLANATIONS = {
         "[backend checks disabled](/api/dataset/#assert_trainable-backend). The final `True` confirms readiness."
     ),
     "data/formats": (
-        "The first path locates the polygon [YAML file](/api/dataset/#data_yaml). "
-        "The [mask directory](/api/dataset/#mask_dirs) contains the same frames’ foreground masks."
+        "A single YOLO polygon cannot represent this shape. [Allowing a lossy export](/api/dataset/#export_formats-allow_lossy) "
+        "writes the simplified polygons and derives the [masks](/api/dataset/#mask_dirs) from them. "
+        "For exact masks, [export them directly](/exploration/export/#write-a-dataset-locally)."
     ),
     "data/report": (
         "The [comparison](/api/datasetcomparisonresult/) shows training falling from 12 to six photos "
@@ -147,8 +148,12 @@ EXPLANATIONS = {
         "[`visualize`](/api/dataset/#visualize) draws each bounding box and class name over its photo. "
         "Check that each outline encloses the animal named above it."
     ),
+    "data/filter_tiles": (
+        "Keeping [background tiles](/api/dataset/#tile-negative_tiles) gives 24 crops. "
+        "[Filtering for labels](/api/dataset/#filter-gt_annotated) leaves 12. "
+        "Change `True` to `False` to inspect the other 12 for animals cut off at the edges."
+    ),
     "data/inspect_samples": (
-        "The [filter](/api/dataset/#filter) keeps labeled training photos. "
         "The fixed [seed](/api/dataset/#sample-seed) selects the same three each time. "
         "The printed [classes](/api/dataset/#classes) identify the labels used in the preview."
     ),
@@ -161,8 +166,8 @@ EXPLANATIONS = {
         "The printed `True` confirms the loaded [task](/api/dataset/#task) matches."
     ),
     "data/synthetic": (
-        "Three clips of four frames give 12 images. With three [individuals](/api/synthetic/generate/#individuals) "
-        "per frame, the dataset contains 36 annotations. Yellow marks the head and cyan marks the tail."
+        "The [trace](/api/datasettrace/#samples) counts all 12 frames. With [boxes hidden](/api/markerstyle/#show_boxes), "
+        "follow each pink line from yellow head to cyan tail where the animals overlap in the lower frame."
     ),
     "external/download": (
         "The download prepares four images per species. Opening the fixed directory confirms "

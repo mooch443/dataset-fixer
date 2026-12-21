@@ -1,31 +1,36 @@
 ---
 title: "Validation and repair"
-description: "Check labels and inspect skipped images, repaired annotations and duplicate photos."
+description: "Reject a crossed polygon, inspect the repaired mask or skip the label. Check missing splits and duplicate photos."
 ---
 
-import Figure from '../../../components/Figure.astro';
 import Example from '../../../components/Example.astro';
 
-[`Dataset.open`](/api/dataset/#open) checks the labels as it loads the images.
+## Fix a crossed polygon
+
+The [sample bird photo](/loading/open/#sample-data) normally has a box. This example gives a copy a deliberately broken outline. In the label, `2` means bird. The remaining numbers are pairs of x and y coordinates. Two edges cross on the bird’s back.
+
+<Example name="data/api_repair" live />
+
+- **Reject.** The first [`Dataset.open`](/api/dataset/#open) raises [`DatasetValidationError`](/api/datasetvalidationerror/). The orange circle marks the crossing in the red outline. Catching the error lets the example try again.
+- **Repair.** The second call passes [`polygon_repair`](/api/dataset/#open-polygon_repair). It fills the outline as a pixel mask, closes narrow gaps with a [five-pixel kernel](/api/polygonrepairconfig/#closing_kernel_px), then traces the mask back into polygons. Check the green outline against the bird before using it. The loader can’t infer where you intended to draw the edge.
+- **Skip.** Replace `polygon_repair=PolygonRepairConfig()` with [`errors="skip"`](/api/dataset/#open-errors) and run again. The [audit](/api/dataset/#validation_audit) changes from `Fixed 1 Skipped 0` to `Fixed 0 Skipped 1`. The photo stays in the dataset with no bird label. That would make a visible bird a background example.
+
+Repair processes **every polygon** in the [segmentation dataset](/api/dataset/#open-task), including valid ones. The fixed count measures processed annotations. Neither option rewrites the source label. [Export the result](/exploration/export/#write-a-dataset-locally) to save a separate copy.
+
+## Check the training split
+
+The 12 original photos have valid labels. They still fail the default training check because they all belong to `train`.
 
 <Example name="data/validate" live />
 
-The loader [checks for duplicate files](/api/dataset/#open-deep) across splits. It [reads one image at a time](/api/dataset/#open-workers) with [progress bars hidden](/api/dataset/#open-progress) so the printed audit is easy to read. [`errors="skip"`](/api/dataset/#open-errors) lets validation continue past recoverable errors.
-
-[`assert_trainable`](/api/dataset/#assert_trainable) checks just the [training split](/api/dataset/#assert_trainable-required_splits) because the sample has no validation split yet. [`backend=False`](/api/dataset/#assert_trainable-backend) runs the structural checks without Ultralytics.
-
-[`dataset.validation_audit`](/api/dataset/#validation_audit) records the result. For the [sample](/loading/open/#sample-data), all 12 photos pass. The loader skipped no images and repaired no labels. The loop prints any [`dataset.warnings`](/api/dataset/#warnings) on separate lines.
+[`assert_trainable`](/api/dataset/#assert_trainable) expects both `train` and `val`. The second call [checks only `train`](/api/dataset/#assert_trainable-required_splits). It doesn’t create validation data. To evaluate the model on separate photos, [split the groups](/exploration/split/#keep-groups-together) and [export both splits](/exploration/export/#write-a-dataset-locally).
 
 ## Keep a duplicate out of training
 
-Check what happens when the same photo appears in training and validation.
+The [deep check](/api/dataset/#open-deep) rejects identical image bytes in different splits. The complete script copies one validation photo into training to reproduce the leak.
 
 <Example name="data/duplicates" />
 
-The complete script [splits the 12 photos equally](/exploration/export/#write-a-dataset-locally) between training and validation. It makes a second directory called `overlap` and deliberately copies one validation photo and its label into the training folders.
+[`duplicate_splits`](/api/dataset/#open-duplicate_splits) keeps the first matching split in the list. With `val` first, the loader ignores the training copy in memory. Both files stay on disk.
 
-[`duplicate_splits`](/api/dataset/#open-duplicate_splits) lists the splits in priority order. Putting `val` first protects the validation set. The loader keeps the bird there and excludes the training copy in memory. Both files stay on disk.
-
-<Figure name="data/duplicate" alt="Validation report showing the bird photo kept in validation and excluded from training">The audit shows the photo responsible for `fixed_count = 1`. The warning names both copies of `IMG-Bird-10.jpeg`.</Figure>
-
-[Export the clean dataset](/api/dataset/#export) to write the repaired split to a fresh directory. This check catches byte-identical files. For adjacent video frames, [group frames by recording](/exploration/split/) before splitting them.
+The audit identifies the excluded copy of `IMG-Bird-10.jpeg`.

@@ -19,7 +19,7 @@ print(dataset.format)
 print(dataset.mask_dirs)
 dataset.visualize(
     samples=2,
-    columns=2,
+    columns=1,
     destination="masks.png",
     show=False,
 )

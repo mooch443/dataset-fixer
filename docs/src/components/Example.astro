@@ -14,15 +14,23 @@ const download = `/examples/${apiKey ?? name.replace('/', '-')}.py`;
 const ownModel = ['models/local', 'models/reopen', 'models/predict_files', 'models/fine_tune_files'].includes(name);
 const { photos, trained } = program;
 const backend = {id: 'Identification', rfdetr: 'RF-DETR', nnunet: 'nnU-Net', yolo: 'YOLO'}[program.backend];
-const code = snippets[`/examples/${name}.py`] as string;
+// A second Python cell focuses the example on the operation. The download
+// retains the fixture and any final steps that save the published figures.
+const source = snippets[`/examples/${name}.py`] as string;
+if (!source) throw new Error(`Unknown documentation example: ${name}`);
+const cells = source.split(/^# %%\r?\n/m);
+const code = cells[1] ?? cells[0];
+const setup = cells.length > 1 ? cells[0] : '';
 const sample = outputs[name];
-const annotations = name === 'data/visualize' && '/figures/data/annotations.png';
 const overview = name === 'data/open' && '/figures/data/overview.png';
-if (!code) throw new Error(`Unknown documentation example: ${name}`);
+const plot = !overview && program.plot;
+const plotUrl = plot && `/figures/${plot[0]}.png`;
+const singleColumn = plot && (code.includes('columns=1,') || name === 'data/duplicates');
+if (!code.trim() || cells.length > (live ? 2 : 3)) throw new Error(`Invalid example cells: ${name}`);
 ---
 <div data-example={name}>
   {live ?
-    <div class="live" data-runtime={release.runtime} data-packages={release.packages.join(',')}>
+    <div class="live" data-runtime={release.runtime} data-packages={release.packages.join(',')} data-setup={setup || undefined}>
       <div class="tools">
         <span>Python <small> · Ctrl+Space for suggestions</small></span>
         <button data-copy>Copy</button>
@@ -40,14 +48,14 @@ if (!code) throw new Error(`Unknown documentation example: ${name}`);
           <span>Open full-size report ↗</span>
         </a>}
       </div>
-      <div class="plots" aria-label="Generated plots" data-pagefind-ignore hidden={!annotations}>
-        {annotations && <figure>
-          <a href={annotations} target="_blank" rel="noopener">
-            <img src={annotations} alt="Twelve labeled training photos of birds, frogs and lizards" width="1828" height="3008" loading="lazy" />
+      <div class="plots" aria-label="Generated plots" data-pagefind-ignore hidden={!plotUrl}>
+        {plotUrl && <figure>
+          <a href={plotUrl} target="_blank" rel="noopener">
+            <img src={plotUrl} alt={plot[1]} loading="lazy" />
           </a>
           <figcaption>
-            <a href={annotations} target="_blank" rel="noopener">Open full-size plot ↗</a>
-            <a download href={annotations}>Download PNG ↓</a>
+            <a href={plotUrl} target="_blank" rel="noopener">Open full-size plot ↗</a>
+            <a download href={plotUrl}>Download PNG ↓</a>
           </figcaption>
         </figure>}
       </div>
@@ -56,12 +64,24 @@ if (!code) throw new Error(`Unknown documentation example: ${name}`);
         <a download href={download}>Download script ↓</a>
         <a download href="/data/animals.zip">Download dataset ↓</a>
       </div>
+      {setup && <details>
+        <summary>View sample setup</summary>
+        <Code code={setup.trimEnd()} lang="python" wrap />
+      </details>}
     </div>
     : <div class="native-example">
-        <div class:list={['operation', {dependent: program.setup}]}>
-          <Code code={code.trimEnd()} lang="python" wrap />
+        <div class:list={['example-result', {paired: singleColumn}]}>
+          <div class="example-source">
+            <div class:list={['operation', {dependent: program.setup || setup}]}>
+              <Code code={code.trimEnd()} lang="python" wrap />
+            </div>
+            {sample && <pre class="sample-text" data-pagefind-ignore tabindex="0" set:text={sample}></pre>}
+          </div>
+          {plotUrl && <a class="example-plot" href={plotUrl} target="_blank" rel="noopener">
+            <img src={plotUrl} alt={plot[1]} loading="lazy" />
+            <span>Open full-size plot ↗</span>
+          </a>}
         </div>
-        {sample && <pre class="sample-text" data-pagefind-ignore tabindex="0" set:text={sample}></pre>}
         <div class="example-actions" data-pagefind-ignore>
           <div class="script-tools">
             {ownModel && <button type="button" data-copy-code={code} aria-live="polite">Copy code</button>}
@@ -108,6 +128,23 @@ if (!code) throw new Error(`Unknown documentation example: ${name}`);
 </script>
 
 <style is:global>
+  .native-example { container-type:inline-size; }
+  .native-example .example-result { display:grid; gap:.8rem; align-items:start; }
+  .native-example .example-source { min-width:0; }
+  .native-example .example-plot {
+    display:grid; gap:.35rem; margin:0; justify-items:center; min-width:0;
+    font-size:.8rem; text-decoration:none;
+  }
+  .native-example .example-plot img { display:block; margin:0; max-height:40rem; object-fit:contain; }
+  .native-example .paired .example-plot img { max-height:56rem; }
+  .native-example .example-plot:hover span { text-decoration:underline; }
+  @container (min-width: 37rem) {
+    .native-example .paired { grid-template-columns:minmax(0, 1.65fr) minmax(0, 1fr); }
+    .native-example .paired .example-plot {
+      position:sticky; top:calc(var(--sl-nav-height) + 1rem);
+    }
+    .native-example .paired .example-plot img { max-height:52rem; }
+  }
   .native-example .sample-text { max-height:30rem; overflow:auto; }
   .native-example .dependent .copy { display:none; }
   .native-example .script-tools { display:flex; flex-wrap:wrap; gap:.3rem 1rem; align-items:center; }

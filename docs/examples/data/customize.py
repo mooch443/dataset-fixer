@@ -5,7 +5,7 @@ style = MarkerStyle(color="#d5ff43")
 print(style)
 dataset.visualize(
     samples=3,
-    columns=3,
+    columns=1,
     seed=53,
     zoom=True,
     context_fraction=0.25,

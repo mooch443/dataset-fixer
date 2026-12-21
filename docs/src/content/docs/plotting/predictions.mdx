@@ -21,7 +21,7 @@ These plots come from [one-epoch training runs](/training/train/). For the frame
 
 <Tabs syncKey="task">
   <TabItem label="Detection">
-    <Figure name="models/yolo-detect" alt="YOLO validation example">YOLO. Count the three boxes in the middle. Does the model return one for every animal?</Figure>
+    In the YOLO result above, count the three boxes in the middle. Does the model return one for every animal?
     <Figure name="models/rfdetr-detect" alt="RF-DETR validation example">RF-DETR. Check the center animal first, then the two near the edges. A box covering two animals would still miss an individual.</Figure>
   </TabItem>
   <TabItem label="Instance segmentation">
@@ -52,6 +52,6 @@ Check which reference crops the model used to identify each animal.
 
 The complete script creates crops for three animals, reserves [two examples per identity](/api/id/protocol/#gallery_samples) and [enrolls](/api/model/#enroll) them in a [gallery](/api/id/gallery/). [`gallery.visualize`](/api/id/gallery/#visualize) lays out all six references.
 
-<Figure name="models/id-references" alt="Six labeled reference crops, two for each of three animals">Each column pairs two views of one animal. The right column shows the star markings of `individual-0000` against two different backgrounds.</Figure>
+Each column pairs two views of one animal. The right column shows the star markings of `individual-0000` against two different backgrounds.
 
 Compare the stars on the back of `individual-0000` with the plainer back of `individual-0001` in the middle column. When you [inspect a prediction](#inspect-a-validation-frame), check both markings before accepting a match based on body color alone.

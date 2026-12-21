@@ -4,18 +4,11 @@ description: "Generate three short clips and plot the head and tail of each anim
 ---
 
 import Example from '../../../components/Example.astro';
-import Figure from '../../../components/Figure.astro';
 
-Generate labeled scenes to check how pose markers line up with moving animals.
+When two animals overlap, which tail belongs to which head? Compare the separated animals in the first frame with the overlapping pair in the second.
 
 <Example name="data/synthetic" />
 
-Set [`task="pose"`](/api/synthetic/generate/#task) in [`synthetic.generate`](/api/synthetic/generate/) to label the head and tail of each animal. The example makes [three clips](/api/synthetic/generate/#clips) of [four frames](/api/synthetic/generate/#frames_per_clip) each.
-
-The printed [dataset](/api/dataset/) shows 12 frames and 36 annotations. Each of the [three animals](/api/synthetic/generate/#individuals) contributes one pose per frame. The head and tail together make up a pose.
-
-<Figure name="data/pose" alt="Two generated frames with yellow head points and cyan tail points">In the right frame, two animals overlap. Follow each pink line from the yellow head point to the cyan tail point.</Figure>
-
-Change [`individuals=3`](/api/synthetic/generate/#individuals) to `individuals=1` and run the example again. With one animal in each frame it’s easier to see which points belong together.
-
-To swap the marker colors, exchange `yellow` and `cyan` in [`keypoint_colors`](/api/markerstyle/#keypoint_colors). Keep [`seed=42`](/api/synthetic/generate/#seed) so [`scenes.visualize`](/api/dataset/#visualize) shows the same animals when you rerun the script.
+- The [three clips](/api/synthetic/generate/#clips) contain [four frames each](/api/synthetic/generate/#frames_per_clip). The [trace](/api/datasettrace/#samples) counts all 12 frames. [`samples=2`](/api/dataset/#visualize-samples) selects just two to inspect.
+- With [`task="pose"`](/api/synthetic/generate/#task), each of the [three animals](/api/synthetic/generate/#individuals) gets a pair of [colored points](/api/markerstyle/#keypoint_colors). Follow each pink line from yellow head to cyan tail. In the lower frame, the cyan point of one animal almost touches the yellow point of another.
+- Try [`show_boxes=True`](/api/markerstyle/#show_boxes) with the same [seed](/api/synthetic/generate/#seed). The overlapping boxes make it harder to see which points belong together. Turn them off again to inspect the pose alone.

@@ -8,13 +8,13 @@ import Figure from '../../../components/Figure.astro';
 
 Can you tell whether the frog’s box is too small? In the [original preview](/plotting/datasets/#save-a-preview-locally) it covers a tiny part of the frame.
 
-<Figure name="data/preview" alt="Uncropped camera-trap frames with the frog in the upper left of the rightmost photo">Look for the magenta box in the third photo.</Figure>
+<Figure name="data/preview" alt="Uncropped camera-trap frames with the frog in the upper left of the bottom photo">Look for the magenta box in the third photo.</Figure>
 
 Keep [`seed=53`](/api/dataset/#visualize-seed) to select the same three photos and pass a [`MarkerStyle`](/api/markerstyle/) to [`visualize`](/api/dataset/#visualize).
 
 <Example name="data/customize" />
 
-<Figure name="data/detail" alt="Close views of the lizard, bird and frog with lime boxes">The third panel now shows the frog and its box at a larger scale. The title identifies the source photo as `IMG-Frog-06`.</Figure>
+The third panel now shows the frog and its box at a larger scale. The title identifies the source photo as `IMG-Frog-06`.
 
 - The printed [style](/api/markerstyle/) shows [`show_boxes=True`](/api/markerstyle/#show_boxes) and [`color='#d5ff43'`](/api/markerstyle/#color). Try `"white"` for a paler outline.
 - [`zoom=True`](/api/dataset/#visualize-zoom) centers each crop on the animal. [`context_fraction=0.25`](/api/dataset/#visualize-context_fraction) adds space around the box so you can check its edges.

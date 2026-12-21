@@ -8,4 +8,6 @@ planned = dataset.move_n_groups(
     group_by=lambda path: path.parent.name,
 )
 
-print(planned)
+move = planned.history[-1]["settings"]
+print("Before", move["distribution_before"])
+print("After", move["distribution_after"])
