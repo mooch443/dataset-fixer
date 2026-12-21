@@ -711,6 +711,57 @@ def test_augmentation_validation_covers_native_option_routes(pose, monkeypatch):
         df.train(pose, config=df.TrainingConfig(backend_options={"mosaik": 0}))
 
 
+def test_shared_albumentations_keep_order_weights_and_group_probabilities(pose, tmp_path):
+    import albumentations as A
+    from rfdetr.datasets.transforms import AlbumentationsWrapper
+    from dataset_fixer.training.backends import _yolo_options
+
+    transforms = [
+        A.Affine(rotate=(-180, 180), p=1),
+        A.HorizontalFlip(p=0.5),
+        A.OneOf([A.RandomGamma(p=0.2), A.ColorJitter(p=0.8)], p=0.6),
+        A.OneOf([A.GaussianBlur(p=1), A.GaussNoise(p=1)], p=0.25),
+    ]
+    original = [A.to_dict(t) for t in transforms]
+    _, result = job(pose, tmp_path)
+    assert _yolo_options(result.config, transforms)["augmentations"] == transforms
+    prepared = prepare_data(result)
+    variant, _, options = rfdetr_configs(result.selection, result.config, prepared, transforms)
+    native = variant._train_config_class(dataset_dir=str(prepared.location), dataset_file="yolo", **options)
+    wrapper, = AlbumentationsWrapper.from_config(native.aug_config, keypoint_flip_pairs=native.keypoint_flip_pairs)
+    sequence, = wrapper.transform.transforms
+    affine, flip, light, sensor = sequence.transforms
+    assert affine.rotate == (-180, 180) and flip.p == 0.5
+    assert (light.p, sensor.p) == (0.6, 0.25)
+    for group, weights in ((light, [0.2, 0.8]), (sensor, [0.5, 0.5])):
+        choice, = group.transforms
+        assert isinstance(choice, A.OneOf) and choice.transforms_ps == weights
+    assert [A.to_dict(t) for t in transforms] == original
+    output = tmp_path / "shared.png"
+    pose.visualize(augmentations=transforms, type=df.ModelTypes.RFDETR, config=result.config,
+                   samples=1, destination=output, show=False)
+    assert output.stat().st_size > 1000
+
+
+def test_rfdetr_shared_augmentation_settings():
+    import albumentations as A
+    from dataset_fixer.training.augmentations import rfdetr_augmentations
+    transforms = [A.HorizontalFlip(p=1)]
+    assert rfdetr_augmentations(None) is None
+    assert rfdetr_augmentations([]) == {}
+    assert rfdetr_augmentations({"augmentations": transforms}) == rfdetr_augmentations(transforms)
+    with pytest.raises(ValueError, match="YOLO options.*close_mosaic.*mosaic"):
+        rfdetr_augmentations({"augmentations": transforms, "mosaic": 1, "close_mosaic": 20})
+    with pytest.raises(ValueError, match="no keypoint flip pairs"):
+        rfdetr_augmentations(transforms, flip_pairs=[])
+    with pytest.raises(ValueError, match="augmentation_backend='cpu'"):
+        rfdetr_augmentations(transforms, backend="gpu")
+    with pytest.raises(ValueError, match="Albumentations transform"):
+        rfdetr_augmentations(["Blur"])
+    with pytest.raises(ValueError, match="trailing comma"):
+        rfdetr_augmentations((transforms,))
+
+
 def test_rfdetr_nested_valid_config_and_missing_flip_metadata(pose, tmp_path):
     _, result = job(pose, tmp_path)
     prepared = prepare_data(result)

@@ -42,7 +42,12 @@ def train(dataset: Dataset | str | Path, *, type: ModelTypes | str | None = None
             for example ``gdrive:backups/run/model.zip``. Omit weights when resuming.
         backbone: Identity encoder name or registered custom model instance.
         config: Shared training settings and advanced native backend options.
-        augmentations: Backend-native augmentation configuration, shared with preview.
+        augmentations: Pass a list of Albumentations transforms to YOLO, RF-DETR
+            (CPU augmentation) or identification. Use None for native defaults.
+            YOLO also accepts an options dictionary with an augmentations list
+            and settings like mosaic. RF-DETR accepts a dictionary of transform
+            names and parameters. nnU-Net accepts a callable that customizes its
+            pipeline. Pass the same value to Dataset.visualize() for a preview.
         checkpointing: Checkpoint settings/provider overriding session defaults.
         wandb: W&B settings overriding session defaults; False disables W&B.
         callbacks: Additional handlers receiving shared TrainingEvent objects.

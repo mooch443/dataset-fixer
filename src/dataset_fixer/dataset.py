@@ -2340,8 +2340,10 @@ class Dataset:
         Parameters:
             weights: Base model source: local or ``gdrive:`` checkpoint, bundle, W&B run, or
                 loaded dataset-fixer Model. W&B sources download automatically.
-            augmentations: Native augmentation settings, identical to train().
-                None retains native defaults when preview mode is enabled.
+            augmentations: Same input as train(). YOLO, RF-DETR (CPU augmentation)
+                and identification accept a list of Albumentations transforms.
+                Use a native options dictionary for YOLO or RF-DETR, or a pipeline
+                customization callable for nnU-Net. None keeps the backend defaults.
             type: Native backend; inferred from weights, otherwise YOLO.
             version: Optional native architecture generation, as in train().
             s: Optional model size/variant, as in train().

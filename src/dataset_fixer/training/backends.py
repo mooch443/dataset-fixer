@@ -228,11 +228,13 @@ def rfdetr_configs(selection, config, prepared, augmentations):
         names = yaml.safe_load(prepared.data_yaml.read_text())["names"]
         options["class_names"] = list(names.values()) if isinstance(names, dict) else names
         model_values["num_classes"] = len(names)
-    if augmentations is not None:
-        options["aug_config"] = augmentations
-    from .augmentations import validate_rfdetr_augmentations
-    validate_rfdetr_augmentations(options.get("aug_config"),
-                                 flip_pairs=options.get("keypoint_flip_pairs") if selection.task == "pose" else None)
+    if augmentations is not None or "aug_config" in options:
+        from .augmentations import rfdetr_augmentations
+        options["aug_config"] = rfdetr_augmentations(
+            augmentations if augmentations is not None else options["aug_config"],
+            backend=options.get("augmentation_backend", "cpu"),
+            flip_pairs=options.get("keypoint_flip_pairs") if selection.task == "pose" else None,
+        )
     if (selection.weights or selection.resume) and metadata["model_config"].get("num_classes") != model_values["num_classes"]:
         raise ValueError("RF-DETR checkpoint class count differs from the dataset; implicit head replacement is disabled")
     mc = variant._model_config_class(**model_values)
