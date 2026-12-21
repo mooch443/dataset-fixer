@@ -30,6 +30,23 @@ from .config import CheckpointConfig, Checkpoints, ModelTypes, TrainingEvent, Wa
 from .selection import dataset_schema
 
 
+def _rfdetr_wandb_aliases(metrics, task):
+    # RF-DETR uses mask matching for segment precision/recall, but its
+    # unprefixed mAP always measures boxes, even on segment and pose runs.
+    matching = "M" if task == "segment" else "B"
+    names = {
+        "val/mAP_50": "metrics/mAP50(B)",
+        "val/mAP_50_95": "metrics/mAP50-95(B)",
+        "val/segm_mAP_50": "metrics/mAP50(M)",
+        "val/segm_mAP_50_95": "metrics/mAP50-95(M)",
+        "val/keypoint_map_50": "metrics/mAP50(P)",
+        "val/keypoint_map_50_95": "metrics/mAP50-95(P)",
+        "val/precision": f"metrics/precision({matching})",
+        "val/recall": f"metrics/recall({matching})",
+    }
+    return {alias: metrics[key] for key, alias in names.items() if key in metrics}
+
+
 @dataclass
 class TrainingResult(Printable):
     """Training outputs; normally created by train(), not constructed directly.
@@ -187,10 +204,14 @@ class TrainingResult(Printable):
         self.resumable_checkpoint = frozen.get("latest", self.resumable_checkpoint)
         self.checkpoints = replace(checkpoints, best=self.best_weights, latest=self.resumable_checkpoint)
         self._model = None
-        self.metrics.update(to_jsonable(metrics or {}))
+        current = to_jsonable(metrics or {})
+        self.metrics.update(current)
         with _optional_logging(self.wandb_run) as run:
-            if run is not None and metrics:
-                run.log({"epoch": checkpoints.epoch, **to_jsonable(metrics)})
+            if run is not None and current:
+                aliases = {}
+                if self.selection.family == ModelTypes.RFDETR:
+                    aliases = _rfdetr_wandb_aliases(current, self.selection.task)
+                run.log({"epoch": checkpoints.epoch, **aliases, **current})
         self.auxiliary_files.update(checkpoints.files)
         self._emit("checkpoint_saved", trainer=trainer, epoch=checkpoints.epoch, checkpoints=self.checkpoints, metrics=self.metrics)
         if final or self._best_upload_pending or (checkpoints.epoch is not None and (checkpoints.epoch + 1) % self.checkpoint_config.every_n_epochs == 0):

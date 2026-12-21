@@ -23,6 +23,10 @@ Give the experiment a project and a display name with [`WandbConfig`](/api/wandb
 
 To publish a run, [sign in to W&B](https://docs.wandb.ai/models/ref/cli/wandb-login) first. In the [training script](/training/train/#fit-the-model), add `wandb=tracking` to [`TrainingSession`](/api/trainingsession/#init-wandb) alongside `checkpointing`. Training then logs to the configured project. Use [`WandbConfig(run=run)`](/api/wandbconfig/#run) if you already have an active run.
 
+To compare RF-DETR and YOLO runs in the same W&B charts, select `metrics/mAP50(B)` or `metrics/mAP50-95(B)` for boxes. Use `(M)` for instance masks and `(P)` for keypoints. RF-DETR also logs `metrics/precision` and `metrics/recall` with `(M)` for segmentation and `(B)` for detection and pose.
+
+These names point to the trainer’s own validation scores. The evaluation methods can differ. RF-DETR keeps its original `val/` keys, including separate EMA scores. Existing run history stays unchanged.
+
 ## Publish a model artifact
 
 If you trained locally, [`reporting.upload`](/api/wandb/upload/) can attach the [completed bundle](/inference/models/#open-a-saved-bundle) to a run. Try the offline case first.

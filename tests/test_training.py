@@ -160,6 +160,32 @@ def checkpoints(tmp_path, epoch=0):
     return df.Checkpoints(best, latest, epoch, "val/keypoint_map_50_95", .7)
 
 
+@pytest.mark.parametrize("task", ["detect", "segment", "pose"])
+def test_rfdetr_wandb_uses_yolo_validation_names(pose, tmp_path, run, task):
+    _, result = job(pose, tmp_path, run, checkpointing=df.CheckpointConfig(every_n_epochs=5))
+    result.selection = replace(result.selection, task=task)
+    history = []
+    run.log = history.append
+    metrics = {"val/mAP_50": .7, "val/mAP_50_95": .5, "val/mAP_75": .6,
+               "val/precision": .8, "val/recall": .9, "val/ema_mAP_50": .75}
+    aliases = {"metrics/mAP50(B)": .7, "metrics/mAP50-95(B)": .5}
+    if task == "segment":
+        metrics.update({"val/segm_mAP_50": .4, "val/segm_mAP_50_95": .3})
+        aliases.update({"metrics/mAP50(M)": .4, "metrics/mAP50-95(M)": .3,
+                        "metrics/precision(M)": .8, "metrics/recall(M)": .9})
+    else:
+        aliases.update({"metrics/precision(B)": .8, "metrics/recall(B)": .9})
+    if task == "pose":
+        metrics.update({"val/keypoint_map_50": .6, "val/keypoint_map_50_95": .2})
+        aliases.update({"metrics/mAP50(P)": .6, "metrics/mAP50-95(P)": .2})
+
+    result._capture(None, df.Checkpoints(epoch=0), metrics)
+    result._capture(None, df.Checkpoints(epoch=1), {"train/loss": .1})
+
+    assert history == [{"epoch": 0, **metrics, **aliases}, {"epoch": 1, "train/loss": .1}]
+    assert result.metrics == {**metrics, "train/loss": .1}
+
+
 def test_drive_backup_can_be_loaded_and_resumed(pose, tmp_path, monkeypatch):
     root = tmp_path / "My Drive"
     root.mkdir()
