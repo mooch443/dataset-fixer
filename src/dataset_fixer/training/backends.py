@@ -213,9 +213,7 @@ def rfdetr_configs(selection, config, prepared, augmentations):
     options.setdefault("skip_best_epochs", 0)
     options.setdefault("smooth_alpha", 0.0)
     options.setdefault("multi_scale", False)
-    options.setdefault("expanded_scales", False)
     options.setdefault("do_random_resize_via_padding", False)
-    options.setdefault("use_ema", False)
     if selection.task == "pose":
         if options.get("augmentation_backend", "cpu") != "cpu":
             raise ValueError("RF-DETR pose requires augmentation_backend='cpu'; other backends would discard keypoint handling")

@@ -689,7 +689,13 @@ def test_rfdetr_keypoint_metric_counts_first_annotation(pose, tmp_path):
 def test_rfdetr_native_augmentation_options_override_defaults(pose, tmp_path):
     _, result = job(pose, tmp_path)
     prepared = prepare_data(result)
-    flags = {"multi_scale": True, "expanded_scales": True, "do_random_resize_via_padding": True, "lr_encoder": 5e-5}
+    _, _, defaults = rfdetr_configs(result.selection, result.config, prepared, {})
+    assert defaults["multi_scale"] is False
+    assert defaults["do_random_resize_via_padding"] is False
+    assert "use_ema" not in defaults and "expanded_scales" not in defaults
+
+    flags = {"multi_scale": True, "expanded_scales": False, "use_ema": False,
+             "do_random_resize_via_padding": True, "lr_encoder": 5e-5}
     config = replace(result.config, backend_options=flags)
     variant, _, options = rfdetr_configs(result.selection, config, prepared, {})
     native = variant._train_config_class(dataset_dir=str(prepared.location), dataset_file="yolo", **options)

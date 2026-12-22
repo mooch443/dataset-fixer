@@ -78,6 +78,8 @@ The [`TrainingConfig`](/api/trainingconfig/) starts with [one epoch](/api/traini
 
     <Example name="models/train_rfdetr" />
 
+    RF-DETR uses a fixed input resolution by default. New runs inherit RF-DETR’s defaults for exponential moving average (`use_ema`) and `expanded_scales`. The latter only affects training when you enable `multi_scale` in `backend_options`.
+
     The [variant](/api/train/#s) is `"preview"` for pose and `"n"` for detection and instance segmentation. All three use a [resolution of 288](/api/trainingconfig/#resolution). Before switching sizes, [check which input resolutions fit the model](/training/configure/#check-the-effective-settings).
   </TabItem>
   <TabItem label="nnU-Net">
