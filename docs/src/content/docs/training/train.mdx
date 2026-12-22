@@ -71,16 +71,18 @@ The [`TrainingConfig`](/api/trainingconfig/) starts with [one epoch](/api/traini
 
     <Example name="models/train_yolo" />
 
-    The default task is detection. The suffix selects the YOLO architecture for the task. The script saves the initial [weights](/api/train/#weights) to `initial.pt` so [`train`](/api/train/) can start locally.
+    For detection, the script builds `yolo26n` from its architecture file and saves random [starting weights](/api/train/#weights) to `initial.pt`. The suffix changes with the task. For example, pose uses `yolo26n-pose.yaml`. When you [open the checkpoint](/inference/models/), the saved network identifies the architecture even if you rename the file.
   </TabItem>
   <TabItem label="RF-DETR">
     Try a short RF-DETR run to check the selected architecture.
 
     <Example name="models/train_rfdetr" />
 
-    RF-DETR uses the configured resolution as the reference for per-batch multi-scale training. Set `multi_scale=False` in `backend_options` for a fixed input size. Both 1.13.2 and 1.8.3 use EMA and expanded scales by default. One optimizer update follows each batch unless you set `grad_accum_steps`. Set `log_per_class_metrics=True` to report individual classes.
+    The [variant](/api/train/#s) is `"preview"` for pose and `"n"` for detection and instance segmentation. The example starts from random weights and takes one optimizer step on a single batch.
 
-    The [variant](/api/train/#s) is `"preview"` for pose and `"n"` for detection and instance segmentation. All three use a [resolution of 288](/api/trainingconfig/#resolution). Before switching sizes, [check which input resolutions fit the model](/training/configure/#check-the-effective-settings).
+    **Training for pose?** RF-DETR skips the first ten pose epochs when choosing a checkpoint. Without `"skip_best_epochs": 0`, this one-epoch example ends with `Trainer produced no best checkpoint`. Setting it to zero makes the first epoch eligible.
+
+    With `"multi_scale": "off"` in [`backend_options`](/api/trainingconfig/#backend_options), every image in this run uses the [288-pixel input size](/api/trainingconfig/#resolution). Remove that line to let RF-DETR vary the size from batch to batch. Before switching sizes, [check which resolutions fit the model](/training/configure/#check-the-effective-settings).
   </TabItem>
   <TabItem label="nnU-Net">
     Train nnU-Net on foreground masks from the generated scenes.
@@ -110,9 +112,10 @@ For a YOLO or RF-DETR model, put the updated training and validation splits in `
 
 - [`Dataset.open`](/api/dataset/#open) reads the new labels. Keep the task, class IDs, class names and any keypoint definitions compatible with the original model.
 - The [augmentations](/training/configure/#augment-images-during-training) rotate each training image and sometimes change its colors or sharpness. The [preview setting](/api/trainingconfig/#augmentation_samples) saves one example pair at startup.
-- The bundle identifies the [model family](/api/train/#type). The first line prints the [selected checkpoint](/api/trainingresult/#best_weights). The second gives the new [bundle path](/api/bundle/bundle/#path) under `adapted/`. Pick a fresh [output directory](/api/trainingconfig/#output_dir) for each run.
+- [`base.kind`](/api/model/#kind) and [`base.task`](/api/model/#task) identify RF-DETR pose bundles. For those models, the [training options](/api/trainingconfig/#backend_options) let the trainer select a checkpoint after just one epoch.
+- The first line prints the [selected checkpoint](/api/trainingresult/#best_weights). The second gives the new [bundle path](/api/bundle/bundle/#path) under `adapted/`. Pick a fresh [output directory](/api/trainingconfig/#output_dir) for each run.
 
-You can change just the [`weights`](/api/train/#weights) argument to use a local checkpoint (`"best.pt"`), a [mounted Drive file](/integrations/wandb/#google-drive-backups) (`"gdrive:models/animals-model.zip"`) or a [W&B run](/integrations/wandb/#load-a-run) (`"wandb:team/project/run123"`).
+To start from different [weights](/api/train/#weights), replace `"animals-model.zip"` in [`df.Model()`](/api/model/#init-source) with a local checkpoint (`"best.pt"`), a [mounted Drive file](/integrations/wandb/#google-drive-backups) (`"gdrive:models/animals-model.zip"`) or a [W&B run](/integrations/wandb/#load-a-run) (`"wandb:team/project/run123"`).
 
 ### Reuse a TrainingResult
 
@@ -131,7 +134,9 @@ Pass exactly one of these arguments to [`df.train()`](/api/train/) when starting
 | [`weights`](/api/train/#weights) | Fine-tune the best model in the bundle with a fresh optimizer for **20 new epochs**. |
 | [`resume`](/api/train/#resume) | Restore the last saved model and optimizer and train the **8 remaining epochs**. |
 
-For [recovery](/training/checkpoints/#recover-after-a-failure), replace `weights=base` with [`resume=result.resumable_checkpoint`](/api/trainingresult/#resumable_checkpoint) and set the total epoch count in `tuning`. You can also use `resume=base` if the bundle includes the full checkpoint. A best-only bundle lacks the optimizer state. Keep the original data and resolution and choose a new output directory.
+For [recovery](/training/checkpoints/#recover-after-a-failure), replace `weights=base` with [`resume=result.resumable_checkpoint`](/api/trainingresult/#resumable_checkpoint) and set the total epoch count in `tuning`. You can also use `resume=base` if the bundle includes the full checkpoint. A best-only bundle lacks the optimizer state. Keep the original data, resolution and learning rate schedule and choose a new output directory.
+
+For an older RF-DETR checkpoint, use [`weights`](/api/train/#weights) if you want to change the schedule or the saved optimizer state is incompatible. The loader reads the classification loss weight from older checkpoints automatically.
 
 ## Point localization
 

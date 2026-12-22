@@ -21,7 +21,9 @@ Compare two thresholds on the same validation images. The complete script prepar
 
 <Example name="models/compare" />
 
-[`Model.load_many`](/api/model/#load_many) gives the checkpoint two names. [`models.configure`](/api/modelcollection/#configure) changes the [prediction threshold](/api/model/#prediction_threshold) for `strict` to 0.65. [`models.compare`](/api/modelcollection/#compare) scores both settings on the full [validation split](/api/modelcollection/#compare-split). Compare the `score` column in [`comparison.ranking`](/api/comparisonresult/#ranking). A tie means the higher threshold gave no improvement on these six images, even though each row has its own rank.
+[`Model.load_many`](/api/model/#load_many) gives one checkpoint two names. [`models.configure`](/api/modelcollection/#configure) raises the [prediction threshold](/api/model/#prediction_threshold) for `strict` to 0.65. [`models.compare`](/api/modelcollection/#compare) scores both settings on the full [validation split](/api/modelcollection/#compare-split).
+
+Read [`comparison.ranking`](/api/comparisonresult/#ranking) across the two rows. The `model` labels differ, but the [`model_type`](/api/model/#model_type) column shows the same architecture. The scores tie on these six images, so the higher threshold gave no improvement here.
 
 For two different checkpoints, [`Model.load_many`](/api/model/#load_many) also accepts named paths and runs. Try naming the entries `baseline` and `candidate`, with `"local.pt"` and `"wandb:team/project/run123"` as their respective values. Replace the [team, project and run ID](/inference/models/#model-sources) with your own.
 

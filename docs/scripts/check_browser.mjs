@@ -72,7 +72,7 @@ try {
     assert.deepEqual(commands.sort(), expected.sort(), `Install commands on ${path}`);
   }
   for (const [path, name, pattern] of [
-    ['/training/train/', 'models/fine_tune_files', /result\.bundle\.path[\s\S]*weights="animals-model.zip"[\s\S]*adapted\.bundle\.path/],
+    ['/training/train/', 'models/fine_tune_files', /result\.bundle\.path[\s\S]*base = df\.Model\("animals-model\.zip"\)[\s\S]*weights=base[\s\S]*adapted\.bundle\.path/],
     ['/training/train/', 'models/fine_tune', /result = df\.train\([\s\S]*base = result\.bundle\.path[\s\S]*weights=base/],
     ['/inference/models/', 'models/local', /from dataset_fixer import Model\s+model = Model\("local.pt"\)/],
     ['/inference/models/', 'models/reopen', /Model\("animals-model.zip"\)/],
@@ -102,7 +102,7 @@ try {
       await direct.filter({hasText:'Copied ✓'}).waitFor();
       const code = await page.evaluate(() => navigator.clipboard.readText());
       if (name === 'models/fine_tune_files') {
-        assert.match(code, /import dataset_fixer as df[\s\S]*df\.Dataset\.open\("dataset"\)[\s\S]*with df\.TrainingSession\(\) as session:[\s\S]*df\.train\([\s\S]*weights="animals-model.zip"[\s\S]*session=session/);
+        assert.match(code, /import dataset_fixer as df[\s\S]*df\.Dataset\.open\("dataset"\)[\s\S]*base = df\.Model\("animals-model\.zip"\)[\s\S]*with df\.TrainingSession\(\) as session:[\s\S]*df\.train\([\s\S]*weights=base[\s\S]*session=session/);
         assert.doesNotMatch(code, /synthetic\.generate/);
       } else {
         assert.match(code, /from dataset_fixer import .*Model/);
@@ -440,7 +440,7 @@ try {
         assert(plot.x >= source.x + source.width && plot.y < source.y + source.height);
       }
     }
-    for (const path of ['','loading/validation/', 'training/train/', 'api/dataset/', 'plotting/predictions/', 'plotting/datasets/', 'integrations/wandb/', 'inference/models/', 'api/model/']) {
+    for (const path of ['','loading/validation/', 'training/train/', 'training/configure/', 'api/dataset/', 'plotting/predictions/', 'plotting/datasets/', 'integrations/wandb/', 'inference/models/', 'inference/compare/', 'api/model/']) {
       await page.goto(url + '/' + path);
       await page.evaluate(() => document.fonts.ready);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Overflow on ${path} at ${width}px`);

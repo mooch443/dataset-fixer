@@ -10,7 +10,9 @@ Pass a checkpoint path to [`Model`](/api/model/). Run this in the folder contain
 
 <Example name="models/local" />
 
-[`model.name`](/api/model/#name) is the display label, [`model.kind`](/api/model/#kind) identifies the backend and [`model.path`](/api/model/#path) shows which local file or folder was resolved.
+The first line shows the [display name](/api/model/#name) and [backend](/api/model/#kind). The last line confirms the [file](/api/model/#path) you opened.
+
+Check the middle line before predicting. Here, [`model.model_type`](/api/model/#model_type) is `yolo26n` and [`model.task`](/api/model/#task) is `detect`. You opened a YOLO26 Nano detector. The loader uses the architecture stored in the YOLO network when available, even if the [training script](/training/train/#fit-the-model) started from `initial.pt` and you renamed the checkpoint to `local.pt`.
 
 ## Model sources
 

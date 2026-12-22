@@ -25,13 +25,9 @@ Each [training script](/training/train/#fit-the-model) includes its own copy of 
     YOLO keeps the 96-pixel inputs and batch of two. The [starting weights](/api/train/#weights) come from the local file `initial.pt`.
   </TabItem>
   <TabItem label="RF-DETR">
-    The [training example](/training/train/#fit-the-model) uses a [resolution](/api/trainingconfig/#resolution) of 288 pixels and one training batch. To use the architecture's default input size, omit the resolution override and set `resolution=None` in the base configuration.
+    The [training example](/training/train/#fit-the-model) fixes the input at 288 × 288 pixels. To keep more detail in large photos, change [`resolution`](/api/trainingconfig/#resolution) in the `replace` call. Keep `"multi_scale": "off"` in [`backend_options`](/api/trainingconfig/#backend_options) for a fixed size. With the default `"per-batch"`, RF-DETR varies the input size around that resolution.
 
-    For a cosine schedule, set `lr_scheduler="cosine"` and `lr_scheduler_kwargs={"min_factor": 0.05}` in `backend_options` to decay to 5% of the starting rate. The adapter translates this to `lr_min_factor` on 1.8.3. It also accepts the older spelling on 1.13.2. Use `weights=` to fine-tune a previous model with new settings. Reserve `resume=` for compatible optimizer state and the original schedule.
-
-    RF-DETR 1.13.2 computes validation loss automatically when a scheduler or callback needs it. On 1.8.3, the adapter skips that loss for standard runs and enables it for custom trainers or callbacks. Set `compute_val_loss` explicitly to require the same behavior on both versions. Native EMA validation and image augmentation order can still differ.
-
-    Choose the model with [`s=`](/api/train/#s) in `df.train()`. Each model requires a square input whose side is divisible by its patch size times its window count.
+    Check the [model size](/api/train/#s) before choosing a resolution. For example, 2560 works for the Nano detector. For pose, choose 2544 or 2568 instead. The [rotation preview](#preview-training-augmentations) shows the error and retries with a valid size.
 
     | Task | Size | Required multiple | Near 2560 px |
     | --- | --- | --- | --- |
@@ -40,7 +36,15 @@ Each [training script](/training/train/#fit-the-model) includes its own copy of 
     | Instance segmentation | `s`, `m`, `l`, `xl`, `2xl` | 24 | 2544 or 2568 |
     | Pose | `preview` | 24 | 2544 or 2568 |
 
-    Small (`s="s"`) is the default for detection and instance segmentation. When loading [weights](/api/train/#weights), omit `s` to keep the saved architecture. A [resumed run](/api/train/#resume) also keeps its original resolution.
+    Small (`s="s"`) is the default for detection and instance segmentation. Set `resolution=None` to use the model's own size. When loading [weights](/api/train/#weights), omit `s` to keep the saved architecture. A [resumed run](/api/train/#resume) also keeps its original resolution.
+
+    <details>
+    <summary>Adjust the learning rate or log validation loss</summary>
+
+    For a longer run, add `"lr_scheduler": "cosine"` and `"lr_scheduler_kwargs": {"min_factor": 0.05}` to the training example's [options](/api/trainingconfig/#backend_options). This lowers the learning rate toward 5% of its starting value. The same settings work with RF-DETR 1.8.3 and 1.13.2.
+
+    If your charts are missing validation loss, add `"compute_val_loss": True` to the same dictionary. To see scores for each class, add `"log_per_class_metrics": True`.
+    </details>
   </TabItem>
   <TabItem label="nnU-Net">
     The semantic mask example uses 64-pixel inputs and a [batch size](/api/trainingconfig/#batch_size) of one.
@@ -110,9 +114,13 @@ Do the labels still line up after rotation? [`Dataset.visualize()`](/api/dataset
     `mosaic=0.0` keeps the preview to one source image. Try `mosaic=1.0` to combine several photos. Look for animals cut off where the photos meet and check whether their labels still make sense.
   </TabItem>
   <TabItem label="RF-DETR">
-    The first preview tries a 2560-pixel image. The pose model needs a [size divisible by 24](#check-the-effective-settings), so it suggests two nearby sizes. The script uses 288 pixels for a smaller preview.
+    The first preview requests 2560 pixels. The pose model needs a [size divisible by 24](#check-the-effective-settings), so it suggests 2544 or 2568. The script retries with a smaller [reference size](/api/trainingconfig/#resolution) of 288 pixels.
 
     <Example name="models/preview_rfdetr" />
+
+    **Why does the preview say 408 × 408?** With a 288-pixel reference, this pose model can train at sizes from 168 to 408 pixels in steps of 24. The preview shows the largest size. During training, RF-DETR picks a size for each batch so the model sees animals at different scales.
+
+    To preview the same frame at exactly 288 × 288, add `backend_options={"multi_scale": "off"}` to the second [`TrainingConfig`](/api/trainingconfig/#backend_options). The random rotation still applies.
 
     Look at the animals near the frame edges. Rotation can move a head or tail out of view. If that happens too often, narrow the angle range in `"rotate"` to `(-15, 15)` and run the preview again.
   </TabItem>

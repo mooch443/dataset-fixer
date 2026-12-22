@@ -9,5 +9,5 @@ models = df.Model.load_many({
 
 models = models.configure({"strict": {"prediction_threshold": 0.65}})
 comparison = models.compare(dataset, split="val", model_identity="name")
-columns = ["rank", "model", "score", "dice", "rank1"]
+columns = ["rank", "model", "model_type", "score", "dice", "rank1"]
 print(comparison.ranking.filter(items=columns).to_string(index=False))

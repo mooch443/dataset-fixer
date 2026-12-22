@@ -167,8 +167,9 @@ EXPLANATIONS = {
     "models/evaluate": "The [ranking](/api/comparisonresult/#ranking) scores the checkpoint on two validation frames. "
                        "The last line gives the folder containing the evaluation report.",
     "models/geometry": "Each side doubles from 256 to 512 pixels, so the [scale factor](/api/geometry/#upscale_factor) is 2.",
-    "models/local": "The first line identifies the model and its [backend](/api/model/#kind). "
-                    "The second shows which local weights the model resolved.",
+    "models/local": "The first line gives the [name](/api/model/#name) and [backend](/api/model/#kind). "
+                    "Check the [architecture](/api/model/#model_type) and [task](/api/model/#task) on the second line "
+                    "to confirm you opened the right [file](/api/model/#path).",
     "models/identity_card": "The [hash](/api/model/#hash) distinguishes this export from another run with the same name. "
                             "The remaining values show the task and input resolution.",
     "models/release": "After [unloading](/api/model/#unload), the first line reads `False`. "
@@ -179,8 +180,9 @@ EXPLANATIONS = {
                              "score across the validation split.",
     "models/single_preview": "The [saved image](/api/model/#visualize-destination) shows the original frame, "
                              "its labels and the model output from left to right.",
-    "models/compare": "The [ranking labels](/api/modelcollection/#compare-model_identity) distinguish the two models "
-                      "even though they share weights. Equal scores mean that raising the cutoff to 0.65 gave no gain.",
+    "models/compare": "The [ranking labels](/api/modelcollection/#compare-model_identity) distinguish two thresholds "
+                      "on the same [architecture](/api/model/#model_type). Equal scores mean that raising the cutoff "
+                      "to 0.65 gave no gain.",
     "models/collection_predict": "Each [prediction batch](/api/predictionresult/) contributes one count per frame "
                                  "with a detection, even if several animals appear in it.",
     "models/stream": "Each line gives the model name and number of processed images. "

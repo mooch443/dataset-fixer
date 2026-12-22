@@ -109,9 +109,11 @@ def check(family, task, figures):
             check_fine_tuning(adapted)
             grid = adapted.auxiliary_files["training/augmentations.png"]
             check_grid(grid, "shared", family == "yolo" and task == "detect")
-        if family == "yolo" and task == "detect":
+        if family == "yolo":
             run("local")
             assert scope["model"].kind == "ultralytics"
+            assert scope["model"].task == task
+            assert scope["model"].model_type == result.model.model_type == f"yolo26n{scope['suffix'][task]}"
         run("load")
         assert scope["model"].name
         run("predict_id" if family == "id" else "predict")
@@ -146,6 +148,8 @@ def check(family, task, figures):
         assert len(scope["cached"]) == len(predictions)
         comparison = scope["comparison"]
         assert len(comparison.ranking) == 2 and comparison.cohort_verified
+        if family == "yolo" and task == "detect":
+            assert set(comparison.ranking["model_type"]) == {scope["model"].model_type}
     if task in ("segment", "semantic_segment"):
         run("calibrate")
         assert scope["calibration"].recommendations[scope["model"].name] in (0.25, 0.5, 0.75)
