@@ -1250,3 +1250,23 @@ def test_failure_before_first_checkpoint_uploads_report_without_disconnect(pose,
     assert not calls and result.best_weights is None and run.artifacts[-1].waited
     with zipfile.ZipFile(result.bundle.path) as archive:
         assert "failed before epoch" in archive.read("failure.txt").decode()
+
+
+@pytest.mark.parametrize("override", [None, 2.5])
+def test_old_rfdetr_small_loss_weight_in_model_config(tmp_path, override):
+    import rfdetr
+    data = df.Dataset.open(make_yolo_dataset(tmp_path / "animals", task="detect"), progress=False)
+    model = rfdetr.RFDETRSmall._model_config_class(resolution=2560, num_classes=2).model_dump()
+    model["cls_loss_coef"] = 1.0
+    path = tmp_path / "old.pth"
+    torch.save({"model_name": "RFDETRSmall", "model_config": model, "args": {"cls_loss_coef": 1.5}}, path)
+    options = {} if override is None else {"cls_loss_coef": override}
+    config = df.TrainingConfig(resolution=3008, backend_options=options)
+    selection = select(data, weights=path, config=config)
+    variant, mc, values = rfdetr_configs(selection, config, SimpleNamespace(data_yaml=data.location / "data.yaml"), None)
+    tc = variant._train_config_class(dataset_dir=str(data.location), dataset_file="yolo", **values)
+    assert mc.resolution == 3008
+    if "cls_loss_coef" not in type(mc).model_fields:
+        assert tc.cls_loss_coef == (1.5 if override is None else override)
+    else:
+        assert mc.cls_loss_coef == 1.0

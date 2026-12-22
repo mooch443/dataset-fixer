@@ -213,6 +213,13 @@ def rfdetr_configs(selection, config, prepared, augmentations):
         model_values.update(resolution_overrides(model_values, config.resolution))
     options = native_options(config, {"epochs": "epochs", "batch_size": "batch_size", "workers": "num_workers", "seed": "seed"})
     fields = variant._train_config_class.model_fields
+    # Older checkpoints serialized this training loss weight in ModelConfig.
+    # New RF-DETR rejects it there. Preserve the authoritative training value
+    # and let an explicit fine-tuning option take precedence.
+    if "cls_loss_coef" in model_values and "cls_loss_coef" not in variant._model_config_class.model_fields:
+        legacy_coef = model_values.pop("cls_loss_coef")
+        if selection.weights or selection.resume:
+            options.setdefault("cls_loss_coef", metadata["training_config"].get("cls_loss_coef", legacy_coef))
     options = _rf_options(options, fields)
     unknown = set(options) - set(fields) - {"model", "native_callbacks", "trainer", "trainer_options"}
     if unknown:
