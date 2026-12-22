@@ -18,7 +18,7 @@ Already have a checkpoint? [Fine-tune an existing model](#fine-tune-an-existing-
     <Install />
   </TabItem>
   <TabItem label="RF-DETR">
-    Install the RF-DETR extra for detection, instance segmentation and pose.
+    Install the RF-DETR extra for detection, instance segmentation and pose. A fresh install selects RF-DETR 1.13.2. If you need 1.8.3, pin it explicitly with a PyTorch version that still supports `torch.jit.script`, such as 2.10.0.
 
     <Install extra="rfdetr" />
   </TabItem>
@@ -78,7 +78,7 @@ The [`TrainingConfig`](/api/trainingconfig/) starts with [one epoch](/api/traini
 
     <Example name="models/train_rfdetr" />
 
-    RF-DETR uses a fixed input resolution by default. New runs inherit RF-DETR’s defaults for exponential moving average (`use_ema`) and `expanded_scales`. The latter only affects training when you enable `multi_scale` in `backend_options`.
+    RF-DETR uses the configured resolution as the reference for per-batch multi-scale training. Set `multi_scale=False` in `backend_options` for a fixed input size. Both 1.13.2 and 1.8.3 use EMA and expanded scales by default. One optimizer update follows each batch unless you set `grad_accum_steps`. Set `log_per_class_metrics=True` to report individual classes.
 
     The [variant](/api/train/#s) is `"preview"` for pose and `"n"` for detection and instance segmentation. All three use a [resolution of 288](/api/trainingconfig/#resolution). Before switching sizes, [check which input resolutions fit the model](/training/configure/#check-the-effective-settings).
   </TabItem>

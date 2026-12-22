@@ -111,13 +111,14 @@ def predict_inputs(model, inputs, *, resolution, confidence, device, progress, b
         overrides = resolution_overrides(metadata["model_config"], resolution)
         overrides["device"] = device
         native = rfdetr.from_checkpoint(str(model.path), **overrides)
-        # RF-DETR 1.8.3 reads the task here when decoding optimized tuple outputs,
-        # but its ModelContext constructor omits the config (pose becomes masks).
-        native.model.model_config = native.model_config
-        # Native export + dtype casting avoid JIT startup costs for small evals.
-        # Keep the original module intact; only the inference copy is optimized.
         with torch.inference_mode():
-            native.optimize_for_inference(compile=False, dtype=dtype)
+            if hasattr(native, "inference"):
+                # The new predictor owns its weight snapshot. Cache only that snapshot.
+                native = native.inference(compile=False, dtype=dtype)
+            else:
+                # 1.8.3 needs this config to decode optimized pose outputs as keypoints.
+                native.model.model_config = native.model_config
+                native.optimize_for_inference(compile=False, dtype=dtype)
         model._runtime[key] = native
     task = model.task or checkpoint_metadata(model.path)["task"]
     output = {}

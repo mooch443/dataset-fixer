@@ -686,20 +686,54 @@ def test_rfdetr_keypoint_metric_counts_first_annotation(pose, tmp_path):
         assert scores["mar"] == pytest.approx(1.0)
 
 
-def test_rfdetr_native_augmentation_options_override_defaults(pose, tmp_path):
+def test_rfdetr_config_conflicts_do_not_silently_change_training():
+    from dataset_fixer.training.backends import _rf_options
+    for fields in ({"do_random_resize_via_padding"}, {"lr_scheduler_kwargs"}):
+        with pytest.raises(ValueError, match="Conflicting lr_min_factor"):
+            _rf_options({"lr_min_factor": .1, "lr_scheduler_kwargs": {"min_factor": .05}}, fields)
+        with pytest.raises(ValueError, match="Conflicting multi_scale"):
+            _rf_options({"multi_scale": "off", "do_random_resize_via_padding": True}, fields)
+
+
+@pytest.mark.parametrize("schedule", [{"lr_min_factor": 0.05}, {"lr_scheduler_kwargs": {"min_factor": 0.05}}])
+def test_rfdetr_detection_finetuning_defaults(tmp_path, schedule):
+    data = df.Dataset.open(make_yolo_dataset(tmp_path / "animals", task="detect"), progress=False)
+    options = dict(lr=3e-5, lr_encoder=1e-5, warmup_epochs=3, lr_scheduler="cosine", **schedule)
+    config = df.TrainingConfig(resolution=3008, batch_size=4, epochs=50, backend_options=options)
+    selection = select(data, type=df.ModelTypes.RFDETR, s="s", config=config)
+    prepared = SimpleNamespace(data_yaml=data.location / "data.yaml")
+    variant, mc, values = rfdetr_configs(selection, config, prepared, None)
+    tc = variant._train_config_class(dataset_dir=str(data.location), dataset_file="yolo", **values)
+    assert mc.resolution == 3008 and tc.epochs == 50 and tc.batch_size == 4
+    assert (tc.lr, tc.lr_encoder, tc.warmup_epochs, tc.lr_scheduler) == (3e-5, 1e-5, 3, "cosine")
+    assert tc.grad_accum_steps == 1 and not tc.log_per_class_metrics
+    assert tc.expanded_scales and tc.use_ema
+    if hasattr(tc, "lr_scheduler_kwargs"):
+        assert tc.lr_scheduler_kwargs["min_factor"] == 0.05
+        assert tc.multi_scale == "per-batch" and tc.compute_val_loss == "auto"
+    else:
+        assert tc.lr_min_factor == 0.05
+        assert tc.multi_scale and not tc.do_random_resize_via_padding and not tc.compute_val_loss
+
+
+@pytest.mark.parametrize("scale", [
+    {"multi_scale": True, "do_random_resize_via_padding": True},
+    {"multi_scale": "per-sample"},
+])
+def test_rfdetr_native_augmentation_options_override_defaults(pose, tmp_path, scale):
     _, result = job(pose, tmp_path)
     prepared = prepare_data(result)
-    _, _, defaults = rfdetr_configs(result.selection, result.config, prepared, {})
-    assert defaults["multi_scale"] is False
-    assert defaults["do_random_resize_via_padding"] is False
-    assert "use_ema" not in defaults and "expanded_scales" not in defaults
-
-    flags = {"multi_scale": True, "expanded_scales": False, "use_ema": False,
-             "do_random_resize_via_padding": True, "lr_encoder": 5e-5}
+    flags = {**scale, "expanded_scales": False, "use_ema": False, "lr_encoder": 5e-5,
+             "grad_accum_steps": 4, "log_per_class_metrics": True}
     config = replace(result.config, backend_options=flags)
     variant, _, options = rfdetr_configs(result.selection, config, prepared, {})
     native = variant._train_config_class(dataset_dir=str(prepared.location), dataset_file="yolo", **options)
-    assert all(getattr(native, key) == value for key, value in flags.items())
+    if hasattr(native, "do_random_resize_via_padding"):
+        assert native.multi_scale and native.do_random_resize_via_padding
+    else:
+        assert native.multi_scale == "per-sample"
+    for key in ("expanded_scales", "use_ema", "lr_encoder", "grad_accum_steps", "log_per_class_metrics"):
+        assert getattr(native, key) == flags[key]
     with pytest.raises(ValueError, match="Unknown RF-DETR training options.*mosaic"):
         rfdetr_configs(result.selection, replace(config, backend_options={"mosaic": 1.0}), prepared, {})
 
@@ -730,7 +764,11 @@ def test_rfdetr_native_progress_default_and_overrides(pose, tmp_path, backend_op
                                     output_dir=str(tmp_path / "native"), wandb=False, tensorboard=False, **options)
     trainer = build_trainer(tc, mc, **trainer_options)
     progress = trainer.progress_bar_callback
-    assert (type(progress).__name__ if progress else None) == expected
+    if expected is None:
+        assert progress is None
+    else:
+        from pytorch_lightning import callbacks
+        assert isinstance(progress, getattr(callbacks, expected))
 
 
 @pytest.mark.parametrize("augmentations", [

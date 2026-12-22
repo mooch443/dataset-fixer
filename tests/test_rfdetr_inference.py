@@ -97,12 +97,15 @@ def test_native_optimized_predictions_match_original_weights(tmp_path, monkeypat
     output, actual_task, settings = predict_inputs(model, (item,), resolution=96, confidence=0,
                                                   device="cpu", progress=False, backend="native")
     native = next(iter(model._runtime.values()))
-    assert native._is_optimized_for_inference and settings["inference_dtype"] == "float32"
-    assert not native.is_optimized_inplace
-    assert native.model.inference_model is not native.model.model
-    assert not native.model.inference_model.training
-    assert native.model.model._export is False
-    assert all(torch.equal(value, native.model.model.state_dict()[key]) for key, value in state.items())
+    assert settings["inference_dtype"] == "float32"
+    if hasattr(original, "inference"):
+        assert isinstance(native, rfdetr.RFDETRInference)
+    else:
+        assert native._is_optimized_for_inference and not native.is_optimized_inplace
+        assert native.model.inference_model is not native.model.model
+        assert not native.model.inference_model.training
+        assert native.model.model._export is False
+        assert all(torch.equal(value, native.model.model.state_dict()[key]) for key, value in state.items())
     assert checkpoint.read_bytes() == source_bytes
     assert actual_task == task and len(output["image"]) == len(expected.class_id) > 0
     boxes = expected.data["xyxy"] if task == "pose" else expected.xyxy
@@ -155,7 +158,8 @@ def test_native_pose_fusion_scores_survive_evaluation_and_cache(tmp_path):
                "pred_keypoints": points}
     native = PostProcess(num_select=2, num_keypoints_per_class=[8], trace_alpha=.2)(outputs, torch.tensor([[96, 96]]))[0]
     scores = native["scores"].tolist()
-    assert scores[0] > scores[1] > 1
+    # Older releases amplify fused pose scores above 1. Newer ones normalize them.
+    assert scores[0] > scores[1] > 0
     predictions = [Prediction(0, score, bbox=tuple(native["boxes"][i].tolist()),
                               keypoints=[(48., 48., 1.)] * 8,
                               metadata={"backend": "rfdetr", "score_domain": "nonnegative"})

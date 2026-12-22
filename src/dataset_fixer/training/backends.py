@@ -160,6 +160,43 @@ def train_yolo(result, prepared, augmentations):
     result._emit("train_end", trainer=native.trainer)
 
 
+def _rf_options(values, fields):
+    """Translate equivalent spellings before merging checkpoint and caller settings."""
+    options = dict(values)
+    schedule = dict(options.pop("lr_scheduler_kwargs", {}))
+    for old, new in (("lr_min_factor", "min_factor"), ("lr_drop", "lr_drop")):
+        if old in options:
+            value = options.pop(old)
+            if new in schedule and schedule[new] != value:
+                raise ValueError(f"Conflicting {old} and lr_scheduler_kwargs[{new!r}]")
+            schedule[new] = value
+    if "lr_scheduler_kwargs" in fields:
+        if schedule:
+            options["lr_scheduler_kwargs"] = schedule
+    else:
+        if extra := schedule.keys() - {"min_factor", "lr_drop"}:
+            raise ValueError(f"Unsupported RF-DETR scheduler options: {sorted(extra)}")
+        for key, value in schedule.items():
+            options["lr_min_factor" if key == "min_factor" else key] = value
+
+    mode = options.get("multi_scale", True)
+    padding = options.pop("do_random_resize_via_padding", None)
+    if isinstance(mode, str):
+        if mode not in {"off", "per-batch", "per-sample"}:
+            raise ValueError(f"Unknown RF-DETR multi_scale mode: {mode}")
+        if padding is not None and padding != (mode == "per-sample"):
+            raise ValueError("Conflicting multi_scale and do_random_resize_via_padding")
+        padding = mode == "per-sample"
+    if "do_random_resize_via_padding" in fields:
+        if isinstance(mode, str):
+            options["multi_scale"] = mode != "off"
+        if padding is not None:
+            options["do_random_resize_via_padding"] = padding
+    elif padding and mode is True:
+        options["multi_scale"] = "per-sample"
+    return options
+
+
 def rfdetr_configs(selection, config, prepared, augmentations):
     import rfdetr
     from ..rfdetr_engine import checkpoint_metadata, resolution_overrides
@@ -175,15 +212,17 @@ def rfdetr_configs(selection, config, prepared, augmentations):
         model_values = variant._model_config_class().model_dump()
         model_values.update(resolution_overrides(model_values, config.resolution))
     options = native_options(config, {"epochs": "epochs", "batch_size": "batch_size", "workers": "num_workers", "seed": "seed"})
-    unknown = set(options) - set(variant._train_config_class.model_fields) - {"model", "native_callbacks", "trainer", "trainer_options"}
+    fields = variant._train_config_class.model_fields
+    options = _rf_options(options, fields)
+    unknown = set(options) - set(fields) - {"model", "native_callbacks", "trainer", "trainer_options"}
     if unknown:
         raise ValueError(f"Unknown RF-DETR training options: {sorted(unknown)}")
     # Show native batch progress and ETA, including the initial sanity check.
     # Presentation uses this run's settings, not a resumed checkpoint's defaults.
     options.setdefault("progress_bar", None if options.get("trainer_options", {}).get("enable_progress_bar") is False else "tqdm")
     if selection.resume:
-        saved_options = {key: value for key, value in metadata["training_config"].items()
-                         if key in variant._train_config_class.model_fields
+        saved_options = {key: value for key, value in _rf_options(metadata["training_config"], fields).items()
+                         if key in fields
                          and key not in {"dataset_dir", "output_dir", "dataset_file", "wandb", "resume"}}
         options = {**saved_options, **options}
     model_options = options.pop("model", {})
@@ -208,12 +247,13 @@ def rfdetr_configs(selection, config, prepared, augmentations):
         options["accelerator"] = "gpu" if device.type == "cuda" else device.type
         if device.index is not None:
             options["devices"] = [device.index]
-    options.setdefault("devices", 1)
     options.setdefault("checkpoint_interval", (config.epochs or 100) + 1)
-    options.setdefault("skip_best_epochs", 0)
-    options.setdefault("smooth_alpha", 0.0)
-    options.setdefault("multi_scale", False)
-    options.setdefault("do_random_resize_via_padding", False)
+    if "do_random_resize_via_padding" in fields:
+        # Match the newer trainer's defaults without overriding resume state.
+        options.setdefault("grad_accum_steps", 1)
+        options.setdefault("log_per_class_metrics", False)
+        if options.get("compute_val_loss", "auto") == "auto":
+            options["compute_val_loss"] = bool(options.get("native_callbacks") or options.get("trainer"))
     if selection.task == "pose":
         if options.get("augmentation_backend", "cpu") != "cpu":
             raise ValueError("RF-DETR pose requires augmentation_backend='cpu'; other backends would discard keypoint handling")

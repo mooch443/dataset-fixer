@@ -27,7 +27,7 @@ When training starts, the framework tags the run with the device the trainer sel
 
 To compare RF-DETR and YOLO runs in the same W&B charts, select `metrics/mAP50(B)` or `metrics/mAP50-95(B)` for boxes. Use `(M)` for instance masks and `(P)` for keypoints. RF-DETR also logs `metrics/precision` and `metrics/recall` with `(M)` for segmentation and `(B)` for detection and pose.
 
-These names point to the trainer’s own validation scores. The evaluation methods can differ. RF-DETR keeps its original `val/` keys, including separate EMA scores. Existing run history stays unchanged.
+These names point to the trainer’s own validation scores. The evaluation methods can differ. RF-DETR keeps its original `val/` keys. With EMA enabled, RF-DETR 1.13.2 evaluates the EMA model by default. Version 1.8.3 also evaluates the base model and reports EMA scores separately. Existing run history stays unchanged.
 
 ## Publish a model artifact
 

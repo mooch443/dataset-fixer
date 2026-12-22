@@ -27,6 +27,10 @@ Each [training script](/training/train/#fit-the-model) includes its own copy of 
   <TabItem label="RF-DETR">
     The [training example](/training/train/#fit-the-model) uses a [resolution](/api/trainingconfig/#resolution) of 288 pixels and one training batch. To use the architecture's default input size, omit the resolution override and set `resolution=None` in the base configuration.
 
+    For a cosine schedule, set `lr_scheduler="cosine"` and `lr_scheduler_kwargs={"min_factor": 0.05}` in `backend_options` to decay to 5% of the starting rate. The adapter translates this to `lr_min_factor` on 1.8.3. It also accepts the older spelling on 1.13.2. Use `weights=` to fine-tune a previous model with new settings. Reserve `resume=` for compatible optimizer state and the original schedule.
+
+    RF-DETR 1.13.2 computes validation loss automatically when a scheduler or callback needs it. On 1.8.3, the adapter skips that loss for standard runs and enables it for custom trainers or callbacks. Set `compute_val_loss` explicitly to require the same behavior on both versions. Native EMA validation and image augmentation order can still differ.
+
     Choose the model with [`s=`](/api/train/#s) in `df.train()`. Each model requires a square input whose side is divisible by its patch size times its window count.
 
     | Task | Size | Required multiple | Near 2560 px |
