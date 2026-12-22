@@ -1748,6 +1748,14 @@ def test_model_collection_compare_atomic_result(
     assert json.loads(old_manifest_path.read_text())["schema"] == 13
     assert regenerated.cache_statistics["prediction_hits"] == 1
 
+    # Rebuild stale labels even when the schema matches, without rerunning inference.
+    stale = json.loads(old_manifest_path.read_text())
+    stale["ranking"][0]["model_type"] = "ultralytics-seg"
+    old_manifest_path.write_text(json.dumps(stale), encoding="utf-8")
+    refreshed = models.compare(dataset, split="val", progress=False, destination=destination)
+    assert refreshed.ranking.iloc[0]["model_type"] == models[0].model_type
+    assert refreshed.cache_statistics["prediction_hits"] == 1
+
     models.compare(
         dataset,
         split="val",

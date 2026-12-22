@@ -226,6 +226,8 @@ def _compare_models(
         cached_manifest = json.loads(existing_result.read_text(encoding="utf-8"))
         if (
             cached_manifest.get("schema") == _MODEL_COMPARISON_REPORT_SCHEMA
+            and {row.get("model"): row.get("model_type") for row in cached_manifest.get("ranking", [])}
+            == {spec.name: spec.resolved_model.model_type for spec in specs}
             and object_size_report_artifacts_exist(target, cached_manifest)
         ):
             print(f"Reusing complete comparison: {target}")

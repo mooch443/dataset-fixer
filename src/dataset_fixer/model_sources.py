@@ -166,6 +166,9 @@ def _task(value: Any) -> str | None:
     return aliases.get(normalized, normalized)
 
 
+_GENERIC_CHECKPOINT_STEMS = {"best", "last", "model", "weights", "checkpoint"}
+
+
 def _model_type(value: Any, *, kind: str, task: str | None = None) -> str:
     """Normalize bundle/checkpoint architecture metadata for report labels."""
 
@@ -200,7 +203,7 @@ def _model_type(value: Any, *, kind: str, task: str | None = None) -> str:
         stem,
     )
     normalized = matches[-1] if matches else stem
-    if normalized in {"best", "last", "model", "weights", "checkpoint"}:
+    if normalized in _GENERIC_CHECKPOINT_STEMS:
         normalized = ""
     if normalized and not normalized.endswith(("-sem", "-seg", "-pose", "-locate")):
         if task in {"semantic", "semantic_segment"}:
@@ -213,7 +216,14 @@ def _model_type(value: Any, *, kind: str, task: str | None = None) -> str:
             normalized += "-locate"
     if normalized:
         return normalized
-    return "ultralytics-sem" if task in {"semantic", "semantic_segment"} else "ultralytics-seg"
+    return {
+        "detect": "ultralytics-detect",
+        "segment": "ultralytics-seg",
+        "semantic": "ultralytics-sem",
+        "semantic_segment": "ultralytics-sem",
+        "pose": "ultralytics-pose",
+        "polo": "ultralytics-locate",
+    }.get(task, "ultralytics")
 
 
 def _source_dataset_zip(*values: Mapping[str, Any]) -> str | None:
@@ -742,10 +752,20 @@ def _checkpoint_metadata(path: Path) -> dict[str, Any]:
         else:
             return {**values, **{key: value for key, value in rfdetr.items() if value is not None}}
         train_args = dict(checkpoint.get("train_args") or {})
-        serialized = checkpoint.get("model") or checkpoint.get("ema")
+        serialized = checkpoint.get("ema") or checkpoint.get("model")
         model_args = dict(getattr(serialized, "args", {}) or {})
         architecture = dict(getattr(serialized, "yaml", {}) or {})
+        # Match the Ultralytics loader's explicit task before inferring from the head.
+        task = getattr(serialized, "task", None) or train_args.get("task") or model_args.get("task")
+        if not task and isinstance(serialized, torch.nn.Module) and architecture.get("head"):
+            from ultralytics.nn.tasks import guess_model_task
+            task = guess_model_task(serialized)
+        if task:
+            values.setdefault("task", task)
         if architecture.get("yaml_file"):
+            # After resume or fine-tuning, both argument maps may point to
+            # last.pt or best.pt. The serialized network retains its YAML name.
+            values.setdefault("architecture_yaml", architecture["yaml_file"])
             model_args.setdefault("model", architecture["yaml_file"])
         if train_args.get("data"):
             names = getattr(serialized, "names", None)
@@ -832,18 +852,24 @@ def _resolve_checkpoint(
         options["task"] = task
     model_metadata = dict(metadata.get("model") or {})
     run_train_args = dict(run_config.get("train_args") or {})
+    candidates = (
+        model_metadata.get("model_weights"),
+        model_metadata.get("initialization_source"),
+        model_metadata.get("base_model"),
+        train_args.get("model"),
+        model_args.get("model"),
+        metadata.get("architecture_yaml"),
+        run_train_args.get("model"),
+        run_config.get("model_weights"),
+        run_config.get("base_model"),
+    )
+    architecture = next(
+        (value for value in candidates
+         if value and Path(str(value)).stem.lower() not in _GENERIC_CHECKPOINT_STEMS),
+        path.stem,
+    )
     options["model_type"] = _model_type(
-        first_value(
-            model_metadata.get("model_weights"),
-            model_metadata.get("initialization_source"),
-            model_metadata.get("base_model"),
-            train_args.get("model"),
-            model_args.get("model"),
-            run_train_args.get("model"),
-            run_config.get("model_weights"),
-            run_config.get("base_model"),
-            path.stem,
-        ),
+        architecture,
         kind="ultralytics",
         task=task,
     )

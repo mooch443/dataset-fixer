@@ -152,3 +152,49 @@ def test_rfdetr_metadata_detection_does_not_depend_on_checkpoint_suffix(source_f
     renamed.write_bytes(Path(local).read_bytes())
     model = df.Model(renamed)
     assert model.kind == "rfdetr" and model.task == "pose" and model.resolution == 96
+
+
+@pytest.mark.parametrize("filename", ["best.pt", "last.pt"])
+def test_resumed_detector_uses_serialized_architecture(tmp_path, filename):
+    from types import SimpleNamespace
+
+    path = tmp_path / filename
+    previous = "weights/last.pt"
+    ema = SimpleNamespace(args={"model": previous}, yaml={"yaml_file": "yolo26s.yaml"})
+    torch.save({"train_args": {"task": "detect", "model": previous}, "ema": ema}, path)
+    model = df.Model(path)
+    assert model.task == "detect"
+    assert model.model_type == "yolo26s"
+    assert model._resolved_source.manifest["train_args"]["model"] == previous
+    assert df.Model.load_many({"run": path})[0].model_type == model.model_type
+
+
+@pytest.mark.parametrize(("task", "label"), [
+    ("detect", "ultralytics-detect"),
+    ("pose", "ultralytics-pose"),
+    ("segment", "ultralytics-seg"),
+    ("semantic", "ultralytics-sem"),
+    (None, "ultralytics"),
+])
+def test_generic_checkpoint_label_respects_task(tmp_path, task, label):
+    path = tmp_path / "best.pt"
+    torch.save({"train_args": {"task": task, "model": "weights/last.pt"}}, path)
+    assert df.Model(path).model_type == label
+
+
+def test_checkpoint_uses_explicit_ema_task_before_training_args(tmp_path):
+    from types import SimpleNamespace
+
+    path = tmp_path / "best.pt"
+    torch.save({"train_args": {"task": "segment"}, "ema": SimpleNamespace(task="detect")}, path)
+    model = df.Model(path)
+    assert model.task == "detect"
+    assert model.model_type == "ultralytics-detect"
+
+
+def test_checkpoint_uses_ultralytics_head_when_task_missing(tmp_path):
+    path = tmp_path / "best.pt"
+    model = torch.nn.Identity()
+    model.yaml = {"head": [[-1, 1, "Pose", []]]}
+    torch.save({"model": model}, path)
+    assert df.Model(path).task == "pose"
