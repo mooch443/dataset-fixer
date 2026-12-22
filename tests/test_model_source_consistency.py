@@ -154,12 +154,15 @@ def test_rfdetr_metadata_detection_does_not_depend_on_checkpoint_suffix(source_f
     assert model.kind == "rfdetr" and model.task == "pose" and model.resolution == 96
 
 
-@pytest.mark.parametrize("filename", ["best.pt", "last.pt"])
-def test_resumed_detector_uses_serialized_architecture(tmp_path, filename):
+@pytest.mark.parametrize(("filename", "previous"), [
+    ("best.pt", "weights/last.pt"),
+    ("last.pt", "weights/initial.pt"),
+    ("animals.pt", "weights/yolo11m.pt"),
+])
+def test_resumed_detector_uses_serialized_architecture(tmp_path, filename, previous):
     from types import SimpleNamespace
 
     path = tmp_path / filename
-    previous = "weights/last.pt"
     ema = SimpleNamespace(args={"model": previous}, yaml={"yaml_file": "yolo26s.yaml"})
     torch.save({"train_args": {"task": "detect", "model": previous}, "ema": ema}, path)
     model = df.Model(path)

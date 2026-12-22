@@ -776,13 +776,14 @@ class Model:
             Passing ``fold_N`` is normalized to its parent.
         name: Display name; defaults to the file stem or folder name.
         kind: Explicit adapter, or ``"auto"`` to inspect ``source``.
-        task: Optional task override. nnU-Net is always semantic segmentation;
-            Ultralytics task metadata is read from adjacent ``args.yaml`` when
-            available and otherwise resolved lazily by Ultralytics.
+        task: Optional task override. nnU-Net uses semantic segmentation.
+            YOLO checkpoints can identify the task from the saved network,
+            training settings or prediction head.
         source_key: Stable external source identity retained in reports. W&B
             references use ``wandb:entity/project/run-id``.
-        model_type: Compact architecture identifier such as ``yolo26x-sem``
-            or ``nnunet-m``.
+        model_type: Override the architecture label used in reports, such as
+            ``yolo26x-sem`` or ``nnunet-m``. For YOLO checkpoints, the saved
+            network's YAML name takes precedence over training filenames.
         source_dataset_zip: Portable training-dataset archive name used in
             automatically generated W&B model names.
         source_created_at: Checkpoint or run creation timestamp retained for
@@ -1153,7 +1154,7 @@ class Model:
 
     @property
     def model_type(self) -> str:
-        """Compact architecture identifier used in reports."""
+        """Architecture label used in reports, independent of the display name."""
 
         return self._model_type
 

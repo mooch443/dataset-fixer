@@ -763,9 +763,8 @@ def _checkpoint_metadata(path: Path) -> dict[str, Any]:
         if task:
             values.setdefault("task", task)
         if architecture.get("yaml_file"):
-            # After resume or fine-tuning, both argument maps may point to
-            # last.pt or best.pt. The serialized network retains its YAML name.
-            values.setdefault("architecture_yaml", architecture["yaml_file"])
+            # Training arguments name the input file, which can be renamed freely.
+            values["architecture_yaml"] = architecture["yaml_file"]
             model_args.setdefault("model", architecture["yaml_file"])
         if train_args.get("data"):
             names = getattr(serialized, "names", None)
@@ -858,12 +857,11 @@ def _resolve_checkpoint(
         model_metadata.get("base_model"),
         train_args.get("model"),
         model_args.get("model"),
-        metadata.get("architecture_yaml"),
         run_train_args.get("model"),
         run_config.get("model_weights"),
         run_config.get("base_model"),
     )
-    architecture = next(
+    architecture = metadata.get("architecture_yaml") or next(
         (value for value in candidates
          if value and Path(str(value)).stem.lower() not in _GENERIC_CHECKPOINT_STEMS),
         path.stem,
