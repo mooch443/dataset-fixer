@@ -884,3 +884,29 @@ def test_wandb_upload_never_publishes_partial_heldout_breakdown(tmp_path: Path) 
 
     assert uploaded.uploaded
     assert not any(key.startswith("heldout_breakdown/") for key in run.summary)
+
+
+@pytest.mark.parametrize(("trainer", "tag"), [
+    (SimpleNamespace(device="mps:0"), "metal"),
+    (SimpleNamespace(strategy=SimpleNamespace(root_device="cuda:1"), device="cpu"), "cuda"),
+    (SimpleNamespace(device="cpu"), "cpu"),
+])
+def test_training_tags_resolved_device(trainer, tag):
+    from dataset_fixer.training.session import TrainingResult
+
+    run = SimpleNamespace(tags=("baseline", "cpu", "cuda"))
+    result = SimpleNamespace(wandb_run=run, callbacks=())
+    for _ in range(2):
+        TrainingResult._emit(result, "train_start", trainer=trainer)
+        assert run.tags == ("baseline", tag)
+
+
+def test_device_tag_skips_unresolved_and_optional_logging():
+    from dataset_fixer.training.session import _tag_training_device
+
+    run = SimpleNamespace(tags=("baseline",))
+    _tag_training_device(run, SimpleNamespace(device="auto"))
+    assert run.tags == ("baseline",)
+    _tag_training_device(None, SimpleNamespace(device="cpu"))
+    with pytest.warns(UserWarning, match="W&B logging unavailable"):
+        _tag_training_device(object(), SimpleNamespace(device="cpu"))

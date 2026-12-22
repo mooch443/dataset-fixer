@@ -30,6 +30,24 @@ from .config import CheckpointConfig, Checkpoints, ModelTypes, TrainingEvent, Wa
 from .selection import dataset_schema
 
 
+def _tag_training_device(run, trainer):
+    # Lightning resolves automatic selection on its strategy. YOLO and nnU-Net
+    # expose the selected torch.device directly on the trainer.
+    with _optional_logging(run) as active:
+        if active is None:
+            return
+        device = getattr(getattr(trainer, "strategy", None), "root_device", None)
+        if device is None:
+            device = getattr(trainer, "device", None)
+        backend = str(device).lower().split(":", 1)[0]
+        tag = {"mps": "metal", "metal": "metal", "cuda": "cuda", "cpu": "cpu"}.get(backend)
+        if tag:
+            existing = tuple(getattr(active, "tags", ()) or ())
+            tags = tuple(t for t in existing if t not in {"metal", "cuda", "cpu"}) + (tag,)
+            if tags != existing:
+                active.tags = tags
+
+
 def _rfdetr_wandb_aliases(metrics, task):
     # RF-DETR uses mask matching for segment precision/recall, but its
     # unprefixed mAP always measures boxes, even on segment and pose runs.
@@ -174,6 +192,8 @@ class TrainingResult(Printable):
         return self._model
 
     def _emit(self, name, *, trainer=None, epoch=None, metrics=None, checkpoints=None, error=None):
+        if name == "train_start":
+            _tag_training_device(self.wandb_run, trainer)
         event = TrainingEvent(name, trainer, epoch, metrics or {}, checkpoints, error)
         for callback in self.callbacks:
             callback(event)
