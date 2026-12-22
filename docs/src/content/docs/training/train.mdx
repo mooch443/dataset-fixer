@@ -109,7 +109,7 @@ For a YOLO or RF-DETR model, put the updated training and validation splits in `
 <Example name="models/fine_tune_files" />
 
 - [`Dataset.open`](/api/dataset/#open) reads the new labels. Keep the task, class IDs, class names and any keypoint definitions compatible with the original model.
-- The [shared transform list](/training/configure/#share-transforms-between-yolo-and-rf-detr) rotates each training image and sometimes changes its colors or sharpness. The [preview setting](/api/trainingconfig/#augmentation_samples) saves one example pair at startup.
+- The [augmentations](/training/configure/#augment-images-during-training) rotate each training image and sometimes change its colors or sharpness. The [preview setting](/api/trainingconfig/#augmentation_samples) saves one example pair at startup.
 - The bundle identifies the [model family](/api/train/#type). The first line prints the [selected checkpoint](/api/trainingresult/#best_weights). The second gives the new [bundle path](/api/bundle/bundle/#path) under `adapted/`. Pick a fresh [output directory](/api/trainingconfig/#output_dir) for each run.
 
 You can change just the [`weights`](/api/train/#weights) argument to use a local checkpoint (`"best.pt"`), a [mounted Drive file](/integrations/wandb/#google-drive-backups) (`"gdrive:models/animals-model.zip"`) or a [W&B run](/integrations/wandb/#load-a-run) (`"wandb:team/project/run123"`).
