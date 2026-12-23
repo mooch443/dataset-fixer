@@ -169,6 +169,12 @@ def check(family, task, figures):
         run("predict_files")
         assert scope["predictions"].task == task and len(scope["predictions"]) == len(predictions)
         run("tracking_config")
+        # Exercise the same recovery call with the full local bundle, without a remote write.
+        recovery = run("resume_wandb", share=False)
+        assert recovery["start_training"] is False and recovery["config"].epochs == 20
+        continued = recovery["continue_run"]("animals-model.zip", scope["df"].TrainingConfig(epochs=2))
+        assert continued.finished and continued.bundle.path.is_file()
+        assert continued.selection.resume and continued.checkpoints.epoch == 1
         run("upload")
         assert not scope["published"].uploaded and scope["published"].path.is_file()
         run("drive_setup")

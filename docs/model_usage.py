@@ -206,7 +206,9 @@ EXPLANATIONS = {
     "models/prepare": "The printed [YAML path](/api/convert/prepare/) points the trainer to the exported images and labels.",
     "models/wandb_offline": "The [run configuration](/api/wandb/configure/#config) includes a model family derived from "
                             "the framework and task. The logged count covers all six validation frames.",
-    "models/tracking_config": "The [project](/api/wandbconfig/#project) groups runs. The name `animals` identifies this session.",
+    "models/tracking_config": "The [project](/api/wandbconfig/#project) groups runs. The [display name](/api/wandbconfig/#name) "
+                              "is `animals`. [Full checkpoints](/api/checkpointconfig/#wandb_contents) include the optimizer "
+                              "state needed to [resume from W&B](/training/checkpoints/#resume-from-wb-or-drive).",
     "models/upload": "Offline mode leaves publication unconfirmed. The second line checks that the "
                      "[bundle](/api/trainingresult/#bundle) still exists locally.",
 }

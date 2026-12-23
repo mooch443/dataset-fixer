@@ -455,11 +455,15 @@ class Reference:
                 if key == "train" and name == "weights":
                     description += " [Fine-tune an existing model](/training/train/#fine-tune-an-existing-model)."
                 if key == "train" and name == "resume":
-                    description += " [Compare weights and resume](/training/train/#weights-or-resume)."
+                    description += (" [Compare weights and resume](/training/train/#weights-or-resume) or "
+                                    "[resume from W&B, Forge or Drive](/training/checkpoints/#resume-from-wb-or-drive).")
                 if (key, name) in {("Model", "source"), ("Model.load_many", "models")}:
                     description += " See [model source syntax](#model-sources)."
                 if (key, name) in {("TrainingSession", "wandb"), ("train", "wandb")}:
-                    description += " [Track a training run](/integrations/wandb/#track-a-training-run)."
+                    description += (" [Track a training run](/integrations/wandb/#track-a-training-run) or "
+                                    "[continue an existing run](/training/checkpoints/#resume-from-wb-or-drive).")
+                if (key, name) == ("CheckpointConfig", "wandb_contents"):
+                    description += " [Save resumable checkpoints](/integrations/wandb/#track-a-training-run)."
                 if (key, name) == ("CheckpointConfig", "backup_dir"):
                     description += ' Use `"gdrive:backups"` for [Google Drive](/integrations/wandb/#google-drive-backups).'
                 details = []

@@ -68,6 +68,7 @@ RECIPES = {
     "models/cache_errors": ("detect", LOADED),
     "models/semantic_scores": ("semantic_segment", model_usage.PREDICTED),
     "models/checkpoints": ("detect", TRAINED),
+    "models/resume_wandb": ("detect", ()),
     "models/fine_tune": ("detect", TRAINED),
     "models/fine_tune_files": ("detect", (*TRAINED, "models/save_local")),
     "models/load": ("detect", TRAINED),

@@ -134,6 +134,8 @@ Pass exactly one of these arguments to [`df.train()`](/api/train/) when starting
 | [`weights`](/api/train/#weights) | Fine-tune the best model in the bundle with a fresh optimizer for **20 new epochs**. |
 | [`resume`](/api/train/#resume) | Restore the last saved model and optimizer and train the **8 remaining epochs**. |
 
+**Using a W&B or CoreWeave Forge link?** [`resume` continues the original run](/training/checkpoints/#resume-from-wb-or-drive) and uploads full checkpoints by default. Add [`wandb=False`](/api/train/#wandb) to download the checkpoint and continue locally. [`weights`](/api/train/#weights) starts a separate experiment.
+
 For [recovery](/training/checkpoints/#recover-after-a-failure), replace `weights=base` with [`resume=result.resumable_checkpoint`](/api/trainingresult/#resumable_checkpoint) and set the total epoch count in `tuning`. You can also use `resume=base` if the bundle includes the full checkpoint. A best-only bundle lacks the optimizer state. Keep the original data, resolution and learning rate schedule and choose a new output directory.
 
 For an older RF-DETR checkpoint, use [`weights`](/api/train/#weights) if you want to change the schedule or the saved optimizer state is incompatible. The loader reads the classification loss weight from older checkpoints automatically.

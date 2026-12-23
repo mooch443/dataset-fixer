@@ -74,6 +74,7 @@ try {
   for (const [path, name, pattern] of [
     ['/training/train/', 'models/fine_tune_files', /result\.bundle\.path[\s\S]*base = df\.Model\("animals-model\.zip"\)[\s\S]*weights=base[\s\S]*adapted\.bundle\.path/],
     ['/training/train/', 'models/fine_tune', /result = df\.train\([\s\S]*base = result\.bundle\.path[\s\S]*weights=base/],
+    ['/training/checkpoints/', 'models/resume_wandb', /resume=source[\s\S]*forge\.coreweave\.com\/wandb\/team\/project\/runs\/run123[\s\S]*start_training = False/],
     ['/inference/models/', 'models/local', /from dataset_fixer import Model\s+model = Model\("local.pt"\)/],
     ['/inference/models/', 'models/reopen', /Model\("animals-model.zip"\)/],
     ['/inference/predict/', 'models/reference', /task = "segment"[\s\S]*reference = dataset.export/],
@@ -85,7 +86,8 @@ try {
     if (path === '/inference/models/' || path === '/api/model/') {
       const content = await page.locator('main').innerText();
       for (const source of ['local.pt', 'animals-model.zip', 'wandb:team/project/run123',
-                           'https://wandb.ai/team/project/runs/run123', 'gdrive:models/local.pt', '/content/drive/MyDrive/models/local.pt']) {
+                           'https://wandb.ai/team/project/runs/run123', 'https://forge.coreweave.com/wandb/team/project/runs/run123',
+                           'gdrive:models/local.pt', '/content/drive/MyDrive/models/local.pt']) {
         assert(content.includes(`Model("${source}")`), `Missing ${source} on ${path}`);
       }
     }

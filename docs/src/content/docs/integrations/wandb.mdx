@@ -17,11 +17,13 @@ Record the model, task and validation set size so you can compare experiments of
 
 ## Track a training run
 
-Give the experiment a project and a display name with [`WandbConfig`](/api/wandbconfig/). This example prints the settings of a [`TrainingSession`](/api/trainingsession/) before starting any jobs.
+To recover after an interruption, save the optimizer state along with the model. Check the settings before you start training.
 
 <Example name="models/tracking_config" />
 
-To publish a run, [sign in to W&B](https://docs.wandb.ai/models/ref/cli/wandb-login) first. In the [training script](/training/train/#fit-the-model), add `wandb=tracking` to [`TrainingSession`](/api/trainingsession/#init-wandb) alongside `checkpointing`. Training then logs to the configured project. Use [`WandbConfig(run=run)`](/api/wandbconfig/#run) if you already have an active run.
+The [project](/api/wandbconfig/#project) is `dataset-fixer-demo` and the [display name](/api/wandbconfig/#name) is `animals`. The last line confirms that [`wandb_contents="full"`](/api/checkpointconfig/#wandb_contents) includes the state needed to [resume from W&B](/training/checkpoints/#resume-from-wb-or-drive). New runs otherwise upload only the best weights.
+
+To publish a run, [sign in to W&B](https://docs.wandb.ai/models/ref/cli/wandb-login). In the [training script](/training/train/#fit-the-model), define `tracking` and `backups` as above and use [`TrainingSession(wandb=tracking, checkpointing=backups)`](/api/trainingsession/#init-wandb) around `df.train()`. Use [`WandbConfig(run=run)`](/api/wandbconfig/#run) if you already have an active run.
 
 When training starts, the framework tags the run with the device the trainer selected, including automatic selection. Apple MPS uses `metal`, NVIDIA CUDA uses `cuda`, and CPU uses `cpu`. Resuming on a different device replaces the previous device tag and preserves other tags.
 
@@ -35,15 +37,15 @@ If you trained locally, [`reporting.upload`](/api/wandb/upload/) can attach the 
 
 <Example name="models/upload" />
 
-Offline, [`published.uploaded`](/api/bundle/bundle/#uploaded) stays false and the file at [`published.path`](/api/bundle/bundle/#path) remains available locally. To publish for real, select your project and change `mode="offline"` to `mode="online"`. This sends the supplied ZIP, which may contain the optimizer state. For automatic publication during training, [`wandb_contents`](/api/checkpointconfig/#wandb_contents) defaults to `"best"`. Choose `"full"` if you also need resume state.
+Offline, [`published.uploaded`](/api/bundle/bundle/#uploaded) stays false and the file at [`published.path`](/api/bundle/bundle/#path) remains available locally. To publish for real, select your project and change `mode="offline"` to `mode="online"`. This sends the supplied ZIP, which may contain the optimizer state.
 
 ## Load a run
 
-Copy the URL of a run with a saved model. For `https://wandb.ai/team/project/runs/run123`, the last component is the run ID. Replace `team`, `project` and `run123` with the values from your URL.
+Copy the run link from W&B or CoreWeave Forge. In `https://forge.coreweave.com/wandb/team/project/runs/run123/overview`, the ID is `run123`, immediately after `/runs/`. The display name `animals` can change without changing this ID.
 
-In the [loading example](/inference/models/), use `Model("wandb:team/project/run123")` or `Model("https://wandb.ai/team/project/runs/run123")`. The [`source`](/api/model/#init-source) selects the weights to download. If the run contains several bundles, choose one with [`Model.load_many`](/api/model/#load_many) by setting `source` to `"wandb:team/project/run123"` and `run_file` to the bundle name, such as `"animals-model.zip"`.
+In the [loading example](/inference/models/), use `Model("wandb:team/project/run123")` or paste the W&B or Forge link directly into [`Model()`](/api/model/#init-source). For a specific file uploaded to the run, use [`Model.load_many`](/api/model/#load_many) with `source="wandb:team/project/run123"` and `run_file="animals-model.zip"` in the same model entry.
 
-For [full-state recovery](/training/checkpoints/), pass the run URL as `resume=`. Leave `wandb` unset on both `train()` and `TrainingSession` to continue that run and publish full checkpoints. For example, `TrainingSession(checkpointing=backups)` still follows the source run, while `TrainingSession(wandb=False)` disables logging. A per-call `wandb` setting overrides the session setting.
+To [finish an interrupted run](/training/checkpoints/#resume-from-wb-or-drive), pass the URL to [`resume`](/api/train/#resume). Leave [`wandb`](/api/train/#wandb) unset on both `df.train()` and [`TrainingSession`](/api/trainingsession/#init-wandb) to continue the same history and publish full checkpoints. Use `wandb=False` to download the checkpoint and keep subsequent training local.
 
 ## Google Drive backups
 

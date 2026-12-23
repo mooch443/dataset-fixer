@@ -31,11 +31,21 @@ If training stops before the last epoch, pass the latest full checkpoint to [`tr
 
 ## Resume from W&B or Drive
 
-Use the same [model source](/inference/models/#model-sources) with either argument. For example, set `source = "https://forge.coreweave.com/wandb/team/project/runs/run123"` using your run URL. A standard W&B run URL, `"wandb:team/project/run123"`, or a [Model](/api/model/) opened from the run also works.
+Suppose your best score came at epoch 9 and training stopped after epoch 12 of 20. The run has a full checkpoint from epoch 12. Which epoch do you want to start from?
 
-- `weights=source` selects the best weights and starts a fresh optimizer.
-- `resume=source` checks the run’s committed model versions from newest to oldest for a full checkpoint. It restores the last saved training state. Keep the original data, schedule, and resolution. By default, training continues the same W&B history and publishes full checkpoints. If W&B cannot resume the run, training stops before the first batch.
+| Goal | Argument | Result |
+| --- | --- | --- |
+| Finish the interrupted run | [`resume=source`](/api/train/#resume) | Restore the model and optimizer at epoch 12. Train the remaining 8 epochs. |
+| Start a new experiment | [`weights=source`](/api/train/#weights) | Load the best weights from epoch 9. Train 20 new epochs with a fresh optimizer. |
 
-Pass `wandb=False` to resume locally or supply a [WandbConfig](/api/wandbconfig/) to choose the logging destination explicitly. These overrides also work on [TrainingSession](/api/trainingsession/). Per-call settings take precedence. Loading with `weights=` or resuming from a local or Drive file leaves logging under your normal settings.
+Replace the Forge URL with your run URL and point [`Dataset.open`](/api/dataset/#open) at the original training and validation data. Keep the original resolution and schedule. Run the script with `start_training = False` to preview the URL and target epoch without connecting to W&B.
 
-To enable recovery, set `wandb_contents="full"` in [CheckpointConfig](/api/checkpointconfig/). The default best-only upload omits optimizer state. If you enabled [Drive backups](/integrations/wandb/#google-drive-backups), you can instead pass `resume="gdrive:backups/field-test/model.zip"` for a run saved under `backups/field-test`. A local or Drive ZIP always uses the checkpoint inside that file.
+<Example name="models/resume_wandb" />
+
+When the printed values are right, [sign in](/integrations/wandb/#track-a-training-run) and set `start_training = True`. **This downloads the checkpoint and writes to the original W&B run.** After training, [`continued.bundle.path`](/api/bundle/bundle/#path) points to the new local ZIP.
+
+- **Run ID.** You can also set `source` to `"wandb:team/project/run123"` or `"https://wandb.ai/team/project/runs/run123"`. The [ID](/integrations/wandb/#load-a-run) is `run123`. [`resume`](/api/train/#resume) checks published versions newest first, skipping best-only uploads. This also applies when you pass a [`Model`](/api/model/) opened from a run artifact.
+- **Target epoch.** [`epochs=20`](/api/trainingconfig/#epochs) includes the 12 completed epochs. With no [`wandb` override](/api/train/#wandb), training continues the same history and publishes full checkpoints. If W&B cannot reopen that run, training stops before the first batch.
+- **Keep the continuation local.** Add [`wandb=False`](/api/train/#wandb) to `df.train()` to download the checkpoint without writing back. Pass a [`WandbConfig`](/api/wandbconfig/) to log elsewhere. Either setting overrides the [session default](/api/trainingsession/#init-wandb).
+
+**No retained full W&B checkpoint?** If you [backed up the run to Drive](/integrations/wandb/#google-drive-backups), replace `source` with `"gdrive:backups/field-test/model.zip"` or the path to your local ZIP. The script resumes from that file without reconnecting to W&B. If only best weights remain, [fine-tune instead](/training/train/#fine-tune-an-existing-model). For the next run, [save full checkpoints from the start](/integrations/wandb/#track-a-training-run).
