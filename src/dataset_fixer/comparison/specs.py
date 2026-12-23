@@ -16,7 +16,7 @@ def parse_models(models: Any) -> list[ModelSpec]:
 
     result: list[ModelSpec] = []
     for model in Model.load_many(models):
-        overrides = model.settings
+        overrides = model._prediction_settings()
         for field in ("path", "model_folder", "training_dataset", "resolution", "confidence", "postprocess"):
             overrides.pop(field, None)
         overrides.setdefault("inference", model.inference)

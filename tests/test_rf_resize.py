@@ -55,14 +55,16 @@ def test_predict_boxes(tmp_path, mode, height, device, monkeypatch):
 
     # Exercise the actual autocast context on CPU runners without allocating CUDA tensors.
     cuda = device.startswith("cuda")
-    amp = cuda and mode == "rectangular"
+    from dataset_fixer.rfdetr_engine import mps_autocast_enabled
+    backend = torch.device(device).type
+    amp = (cuda or (backend == "mps" and mps_autocast_enabled(None))) and mode == "rectangular"
     monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda)
 
     def predict(image, shape, **kwargs):
         assert torch.is_inference_mode_enabled()
-        assert torch.is_autocast_enabled("cuda") is amp
+        assert torch.is_autocast_enabled(backend) is amp
         if amp:
-            assert torch.get_autocast_dtype("cuda") == torch.float16
+            assert torch.get_autocast_dtype(backend) == torch.float16
         assert image.size == (288, height) and shape == (height, 288)
         top = (height - 162) // 2
         return SimpleNamespace(xyxy=np.array([[0, 0, 2, 2], [9, top + 9, 279, top + 153]]),
@@ -74,9 +76,9 @@ def test_predict_boxes(tmp_path, mode, height, device, monkeypatch):
     for _ in range(2):
         output, _, settings = predict_inputs(model, [item], resolution=None, confidence=.2, device=device,
                                               progress=False, backend="native")
-        assert not torch.is_autocast_enabled("cuda")
+        assert not torch.is_autocast_enabled(backend)
         assert settings["autocast"] is amp
-        assert settings["inference_dtype"] == ("float16" if cuda else "float32")
+        assert settings["inference_dtype"] == ("float16" if cuda or amp else "float32")
         assert settings["optimized_for_inference"] is (mode == "letterbox")
         assert len(output["id"]) == 1
         assert output["id"][0].class_id == 1
@@ -129,3 +131,47 @@ def test_modes_and_resume(tmp_path, monkeypatch):
     assert options()["resize_mode"] == "letterbox"
     with pytest.raises(ValueError, match="weights="):
         options(resize_mode="rectangular")
+
+
+def test_mps_autocast_override_and_prediction_cache(tmp_path, monkeypatch):
+    import rfdetr
+    from dataset_fixer.comparison.specs import parse_models
+    from dataset_fixer.rfdetr_engine import mps_autocast_enabled
+    if not mps_autocast_enabled(None):
+        pytest.skip("This PyTorch build lacks MPS autocast")
+    image = tmp_path / "frame.png"
+    Image.new("RGB", (160, 90)).save(image)
+    checkpoint = tmp_path / "model.pth"
+    torch.save(dict(model_name="RFDETRNano", model_config=dict(patch_size=16, num_windows=2, resolution=96),
+                    args=dict(resize_mode="rectangular")), checkpoint)
+    calls = []
+
+    def predict(*args, **kwargs):
+        calls.append(torch.is_autocast_enabled("mps"))
+        return SimpleNamespace(xyxy=np.array([[10., 15., 30., 40.]]), confidence=[.75], class_id=[0])
+
+    monkeypatch.setattr(rfdetr, "from_checkpoint", lambda *args, **kwargs: SimpleNamespace(predict=predict))
+    model = df.Model(checkpoint, device="mps", resolution=96)
+    full = {"mps_autocast": False}
+    fp32_model = df.Model(checkpoint, device="mps", resolution=96, settings=full)
+    assert parse_models([model])[0].inference_overrides["mps_autocast"] is True
+    assert parse_models([fp32_model])[0].inference_overrides["mps_autocast"] is False
+    options = dict(prediction_cache=tmp_path / "predictions", progress=False)
+    assert model.predict(image, **options).settings["autocast"] is True
+    with torch.autocast("mps", dtype=torch.float16):
+        assert model.predict(image, settings=full, **options).settings["autocast"] is False
+        assert torch.is_autocast_enabled("mps")
+    model.predict(image, cache_only=True, **options)
+    fp32_model.predict(image, cache_only=True, **options)
+    assert calls == [True, False]
+    with pytest.raises(ValueError, match="mps_autocast"):
+        model.predict(image, settings={"mps_autocast": "false"}, **options)
+
+
+def test_mps_autocast_unavailable(monkeypatch):
+    from dataset_fixer.rfdetr_engine import mps_autocast_enabled
+    monkeypatch.setattr(torch.amp.autocast_mode, "is_autocast_available", lambda device: False, raising=False)
+    assert not mps_autocast_enabled(None)
+    assert not mps_autocast_enabled(False)
+    with pytest.raises(ValueError, match="does not support"):
+        mps_autocast_enabled(True)

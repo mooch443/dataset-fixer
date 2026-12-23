@@ -827,7 +827,8 @@ class Model:
         sahi_postprocess_class_agnostic: Whether SAHI may merge predictions
             from different classes.
         sahi_model_type: SAHI adapter name.
-        settings: Additional low-level adapter defaults.
+        settings: Additional low-level adapter defaults. For rectangular RF-DETR
+            predictions on Metal, set ``{"mps_autocast": False}`` to keep FP32.
     """
 
     def __init__(
@@ -1226,6 +1227,14 @@ class Model:
         """Configured inference device, or ``None`` for runtime selection."""
 
         return self._device
+
+    def _prediction_settings(self, device=None, settings=None) -> dict[str, Any]:
+        """Resolve defaults shared by prediction and comparison before hashing their caches."""
+        options = {**self.settings, **dict(settings or {})}
+        if self.kind == "rfdetr" and str(self._resolved_device(device)).split(":")[0] == "mps":
+            from .rfdetr_engine import mps_autocast_enabled
+            options["mps_autocast"] = mps_autocast_enabled(options.get("mps_autocast"))
+        return options
 
     def _resolved_device(self, override: str | None = None) -> str | None:
         """Resolve an execution device without expanding the public API."""
@@ -1772,7 +1781,7 @@ class Model:
                     cache_namespace_override,
                     cache_compatible_identity_overrides,
                 ) = cache_override
-        combined_settings = {**self.settings, **dict(settings or {})}
+        combined_settings = self._prediction_settings(device, settings)
         if (
             prediction_threshold is not None
             and foreground_probability_threshold is not None

@@ -96,13 +96,28 @@ def resolution_overrides(config: dict, resolution: int | None) -> dict:
     return changes
 
 
-def predict_inputs(model, inputs, *, resolution, confidence, device, progress, backend):
+def mps_autocast_enabled(requested: bool | None) -> bool:
+    """Resolve the Metal policy before cache lookup, including on older PyTorch builds."""
+    if requested is not None and not isinstance(requested, bool):
+        raise ValueError("mps_autocast must be a boolean")
+    if requested is False:
+        return False
+    import torch
+    available = getattr(torch.amp.autocast_mode, "is_autocast_available", None)
+    supported = available is not None and available("mps")
+    if requested and not supported:
+        raise ValueError("This PyTorch build does not support Metal autocast")
+    return supported
+
+
+def predict_inputs(model, inputs, *, resolution, confidence, device, progress, backend, mps_autocast=None):
     if backend != "native":
         raise ValueError("RF-DETR currently supports inference='native'")
     import rfdetr
     import torch
     device = str(torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu")))
-    dtype = torch.float16 if torch.device(device).type == "cuda" else torch.float32
+    device_type = torch.device(device).type
+    dtype = torch.float16 if device_type == "cuda" else torch.float32
     from tqdm.auto import tqdm
     from .comparison.types import Prediction
     key = ("rfdetr", resolution, device)
@@ -133,12 +148,17 @@ def predict_inputs(model, inputs, *, resolution, confidence, device, progress, b
         if resize:
             model._runtime[key + ("resize",)] = resize
     optimized = not resize or resize.mode != "rectangular"
+    dynamic_mps = not optimized and device_type == "mps"
+    if dynamic_mps and mps_autocast_enabled(mps_autocast):
+        dtype = torch.float16
     use_amp = not optimized and dtype == torch.float16
+    # Explicit FP32 must also suspend an enclosing caller's Metal autocast context.
+    manage_amp = use_amp or (dynamic_mps and mps_autocast_enabled(None))
     task = model.task or checkpoint_metadata(model.path)["task"]
     output = {}
     for item in tqdm(inputs, desc="RF-DETR predictions", disable=not progress):
-        # Keep the dynamic predictor's parameters in FP32. Autocast only its CUDA forward path.
-        amp = torch.autocast("cuda", dtype=dtype) if use_amp else nullcontext()
+        # Keep the dynamic predictor's parameters in FP32. Autocast only its forward path.
+        amp = torch.autocast(device_type, dtype=torch.float16, enabled=use_amp) if manage_amp else nullcontext()
         with torch.inference_mode(), amp:
             if resize:
                 result, boxes = resize.predict(native, item.image_path, confidence)

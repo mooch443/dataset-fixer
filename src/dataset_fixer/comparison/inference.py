@@ -224,7 +224,8 @@ def predict_model_inputs(
     if model.kind == "rfdetr":
         from ..rfdetr_engine import predict_inputs
         return predict_inputs(model, inputs, resolution=resolution, confidence=confidence,
-                              device=device, progress=progress, backend=backend)
+                              device=device, progress=progress, backend=backend,
+                              mps_autocast=settings.get("mps_autocast"))
     if backend == "sahi":
         return _predict_sahi_inputs(
             model,
