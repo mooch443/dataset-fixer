@@ -11,6 +11,7 @@ import random
 import tempfile
 from contextlib import contextmanager
 from dataclasses import replace
+from itertools import zip_longest
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -62,7 +63,7 @@ def _preview_seed(seed):
 
 
 def visualize_augmentations(dataset, *, augmentations, weights, type, version, s,
-                           model_type, config, split, options):
+                           model_type, config, split, options, selection=None):
     """Prepare native targets, then delegate all presentation to visualization."""
     if dataset.task.value == "id":
         from ..id.evaluation import augmentation_preview
@@ -74,8 +75,10 @@ def visualize_augmentations(dataset, *, augmentations, weights, type, version, s
 
     candidates = [sample for sample in dataset._samples if split is None or sample.split == split]
     selected = select_visualization_records(candidates, options)
-    config = replace(config or TrainingConfig(), seed=options.seed)
-    selection = select(dataset, type=type, version=version, s=s, weights=weights,
+    # The paired grid only has originals for the requested dataset. Training-only
+    # extras belong to a separate view, including when previewing another split.
+    config = replace(config or TrainingConfig(), seed=options.seed, extra_samples=None, extra_repeats=1)
+    selection = selection or select(dataset, type=type, version=version, s=s, weights=weights,
                        model_type=model_type, config=config)
     if config.resolution is None and selection.resolution is not None and not ({"imgsz", "model"} & config.backend_options.keys()):
         config = replace(config, resolution=selection.resolution)
@@ -132,9 +135,73 @@ def visualize_augmentations(dataset, *, augmentations, weights, type, version, s
         return finish_visualization(chart, options)
 
 
+def _rf_preview_dataset(result, prepared, augmentations):
+    from .backends import rfdetr_configs
+    from rfdetr.datasets.yolo import build_roboflow_from_yolo
+    variant, mc, native_options = rfdetr_configs(result.selection, result.config, prepared, augmentations)
+    for name in ("native_callbacks", "trainer", "trainer_options"):
+        native_options.pop(name, None)
+    tc = variant._train_config_class(dataset_dir=str(prepared.location), dataset_file="yolo", **native_options)
+    return build_roboflow_from_yolo("train", SimpleNamespace(**{**mc.model_dump(), **tc.model_dump()}), mc.resolution)
+
+
+def _rf_pixels(image):
+    pixels = image.numpy().transpose(1, 2, 0)
+    return np.clip((pixels * [0.229, 0.224, 0.225] + [0.485, 0.456, 0.406]) * 255, 0, 255).astype(np.uint8)
+
+
+def _hard_panel(title, image, box, labels, *, zoom=True):
+    from PIL import ImageDraw
+    from ..visualization import VisualizationPanel
+
+    x, y, r, b = box
+    side = min(*image.size, max(32, round(4 * max(r-x, b-y)))) if zoom else max(image.size)
+    left = max(0, min(image.width-side, round((x+r-side)/2)))
+    top = max(0, min(image.height-side, round((y+b-side)/2)))
+    view = image.crop((left, top, min(left+side, image.width), min(top+side, image.height)))
+    scale = 384 / side
+    view = view.resize((round(view.width*scale), round(view.height*scale)), Image.Resampling.LANCZOS)
+    draw = ImageDraw.Draw(view)
+    for rect, color in [(label, "#39caff") for label in labels] + [(box, "#99ff32")]:
+        a, c, d, e = rect
+        draw.rectangle(((a-left)*scale, (c-top)*scale, (d-left)*scale, (e-top)*scale), outline=color, width=2)
+    return VisualizationPanel(title, np.asarray(view))
+
+
+def _hard_preview(result, augmentations, options):
+    from .composite import HardNegativeTransform
+    from ..visualization import VisualizationItem, finish_visualization, visualize_records
+
+    native = _rf_preview_dataset(result, result.prepared, augmentations)
+    transform = HardNegativeTransform(native, *result._hard_negatives)
+    # Repeats share a spec. Sample sources once, alternating crops and full frames.
+    unique = {transform.negatives[key]: i for i, key in enumerate(native.ids) if key in transform.negatives}
+    groups = [[spec for spec in unique if bool(spec.source_wh) == crop] for crop in (True, False)]
+    for group in groups:
+        random.shuffle(group)
+    specs = [spec for pair in zip_longest(*groups) for spec in pair if spec is not None]
+
+    def render(spec):
+        raw = transform.raw[unique[spec]]
+        before, box, labels, pixels, target = transform(*raw, preview=True)
+        after = Image.fromarray(_rf_pixels(pixels))
+        rows = _annotations(target, *after.size)
+        marker, = [row.bbox for row in rows if row.class_id == -1]
+        animals = [row.bbox for row in rows if row.class_id != -1]
+        panels = (_hard_panel("Before", before, box, labels),
+                  _hard_panel("Augmented", after, marker, animals),
+                  _hard_panel("Full augmented view", after, marker, animals, zoom=False))
+        kind = "Composite" if spec.source_wh else "Full frame"
+        return VisualizationItem(Path(spec.name), f"{spec.name}  ·  {kind}", panels, np.zeros((384, 384), bool))
+
+    chart = visualize_records(specs[:options.samples], options=replace(options, samples=None, columns=2),
+                              prepare=render, title="Hard negatives — green target (background) · blue training labels")
+    finish_visualization(chart, options)
+
+
 def _native_samples(result, prepared, augmentations, source_lookup, selected):
     """Thin adapters from native data loaders to RGB pixels and domain targets."""
-    from .backends import rfdetr_configs, train_nnunet, _yolo_options
+    from .backends import train_nnunet, _yolo_options
     selection, config = result.selection, result.config
     rows = []
     selected_paths = [sample.image_path.resolve() for sample in selected]
@@ -144,17 +211,11 @@ def _native_samples(result, prepared, augmentations, source_lookup, selected):
         return [lookup[path] for path in selected_paths]
 
     if selection.family == ModelTypes.RFDETR:
-        from rfdetr.datasets.yolo import build_roboflow_from_yolo
-        variant, mc, native_options = rfdetr_configs(selection, config, prepared, augmentations)
-        for name in ("native_callbacks", "trainer", "trainer_options"):
-            native_options.pop(name, None)
-        tc = variant._train_config_class(dataset_dir=str(prepared.location), dataset_file="yolo", **native_options)
-        native = build_roboflow_from_yolo("train", SimpleNamespace(**{**mc.model_dump(), **tc.model_dump()}), mc.resolution)
+        native = _rf_preview_dataset(result, prepared, augmentations)
         paths = [native.sv_dataset.get_image_info(i).image_path for i in range(len(native))]
         for i in indices(paths):
             image, target = native[i]
-            pixels = image.numpy().transpose(1, 2, 0)
-            pixels = np.clip((pixels * [0.229, 0.224, 0.225] + [0.485, 0.456, 0.406]) * 255, 0, 255).astype(np.uint8)
+            pixels = _rf_pixels(image)
             rows.append((pixels, _annotations(target, pixels.shape[1], pixels.shape[0]), None, source_lookup[str(Path(paths[i]).resolve())]))
     elif selection.family == ModelTypes.YOLO:
         from ultralytics.cfg import get_cfg
@@ -207,7 +268,6 @@ def _native_samples(result, prepared, augmentations, source_lookup, selected):
     return rows
 
 
-
 def publish_augmentation_preview(result, augmentations):
     """Shared startup artifact, rendered locally once and logged to the owned run."""
     if result.config.augmentation_samples == 0:
@@ -222,10 +282,19 @@ def publish_augmentation_preview(result, augmentations):
     with _preview_seed(config.seed):
         visualize_augmentations(result.dataset, augmentations=augmentations,
             weights=result.selection.weights, type=result.selection.family, version=None, s=None,
-            model_type=result.selection.task, config=config, split="train", options=options)
-    result.auxiliary_files["training/augmentations.png"] = path
+            model_type=result.selection.task, config=config, split="train", options=options, selection=result.selection)
+    _publish_grid(result, path)
+    if getattr(result, "_hard_negatives", None):
+        path = result.output_dir / "hard_samples.png"
+        with _preview_seed(config.seed):
+            _hard_preview(result, augmentations, replace(options, destination=path))
+        _publish_grid(result, path)
+
+
+def _publish_grid(result, path):
+    result.auxiliary_files[f"training/{path.name}"] = path
     from ..wandb import _optional_logging
     with _optional_logging(result.wandb_run) as run:
         if run is not None:
             import wandb
-            run.log({"training/augmentations": wandb.Image(str(path))})
+            run.log({f"training/{path.stem}": wandb.Image(str(path))})

@@ -17,6 +17,7 @@ from pathlib import Path
 class Negative:
     box: tuple
     source_wh: tuple | None
+    name: str = ""
 
     @classmethod
     def parse(cls, row, width, height):
@@ -32,12 +33,12 @@ class Negative:
         if row["label"] is not None or not (0 <= x < r <= width and 0 <= y < b <= height):
             raise ValueError("Hard negatives require a null label and an in-image xyxy target")
         if "crop_xyxy" not in row:
-            return cls(box, None)
+            return cls(box, None, Path(row["image"]).name)
         w, h = coords("source_wh", 2, (int,))
         x, y, r, b = coords("crop_xyxy", 4, (int,))
         if not (0 <= x < r <= w and 0 <= y < b <= h and (r-x, b-y) == (width, height)):
             raise ValueError("crop_xyxy must match the PNG dimensions within source_wh")
-        return cls(box, (w, h))
+        return cls(box, (w, h), Path(row["image"]).name)
 
 
 def _paste(image, box, patch, source_wh, boxes):
@@ -116,7 +117,7 @@ class HardNegativeTransform:
         if not self.backgrounds and any(n.source_wh for n in negatives.values()):
             raise ValueError("Cropped hard negatives need annotated training images")
 
-    def __call__(self, image, target):
+    def __call__(self, image, target, *, preview=False):
         import torch
 
         spec = self.negatives.get(target["image_id"].item())
@@ -143,6 +144,9 @@ class HardNegativeTransform:
             pixels, out = self.transform(image, trial)
             keep = out["labels"] != -1
             if (~keep).any():
+                if preview:
+                    # Only the renderer needs the private marker and pre-transform scene.
+                    return image, box, target["boxes"].tolist(), pixels, out
                 out = out.copy()
                 for key in marker:
                     out[key] = out[key][keep]

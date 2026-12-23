@@ -157,3 +157,19 @@ def test_marker_style_pixels_visibility_and_shared_prediction_renderer(tmp_path,
 def test_invalid_marker_styles_fail_before_rendering(options):
     with pytest.raises((ValueError, TypeError)):
         df.MarkerStyle(**options)
+
+
+def test_paired_grid_renders_each_full_extent():
+    from dataset_fixer.visualization import VisualizationItem, VisualizationOptions, VisualizationPanel, visualize_records
+
+    bounds_seen = []
+
+    def render(bounds, size):
+        bounds_seen.append(bounds)
+        return Image.new("RGB", size)
+
+    panels = tuple(VisualizationPanel(name, np.zeros((h, w, 3), np.uint8), render=render)
+                   for name, h, w in [("Original", 120, 160), ("Augmented", 96, 96)])
+    item = VisualizationItem(Path("source.png"), "paired", panels, np.zeros((96, 96), bool))
+    visualize_records([item], options=VisualizationOptions(show=False), prepare=lambda row: row)
+    assert bounds_seen == [(0, 0, 160, 120), (0, 0, 96, 96)]

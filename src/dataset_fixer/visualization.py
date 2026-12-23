@@ -237,7 +237,6 @@ def visualize_records(
     )
     item_charts: list[Any] = []
     for item, bounds in prepared:
-        x0, y0, x1, y1 = bounds
         label = (
             options.label_fn(item.image_path)
             if options.label_fn is not None
@@ -247,11 +246,15 @@ def visualize_records(
             raise TypeError("label_fn must return a string or None")
         panel_charts: list[Any] = []
         for panel in item.panels:
+            # A paired original and augmentation can have different dimensions.
+            height, width = panel.image.shape[:2]
+            panel_bounds = bounds if options.zoom else (0, 0, width, height)
+            x0, y0, x1, y1 = panel_bounds
             image = np.asarray(panel.image)[y0:y1, x0:x1]
             if panel.render is not None:
                 scale = min(viewport / image.shape[1], viewport / image.shape[0])
                 size = (max(1, round(image.shape[1] * scale)), max(1, round(image.shape[0] * scale)))
-                image = np.asarray(panel.render(bounds, size))
+                image = np.asarray(panel.render(panel_bounds, size))
             mask_crop = (
                 None
                 if panel.mask is None
