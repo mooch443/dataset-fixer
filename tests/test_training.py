@@ -204,6 +204,7 @@ def test_drive_backup_can_be_loaded_and_resumed(pose, tmp_path, monkeypatch):
     assert model.kind == "rfdetr" and model.task == "pose"
     assert select(pose, weights=ref).weights == model.path
     assert select(pose, resume=ref).resume.name == "last.ckpt"
+    assert select(pose, resume=model).resume == select(pose, resume=ref).resume
 
 
 def test_confirmed_upload_backup_bundle_and_warm_start(pose, tmp_path, run):
@@ -1150,6 +1151,13 @@ def test_wandb_artifact_source_round_trip(pose, tmp_path, run, monkeypatch, cont
         assert resolved.provenance["name"] == artifact.qualified_name
         assert resolved.provenance["digest"] == artifact.digest
     assert len(verified) == 2
+    # Historical artifacts have no recovery marker. Inspect the verified ZIP.
+    artifact.metadata.pop("latest_checkpoint")
+    if contents == "full":
+        assert select(pose, resume="wandb:team/project/test").resume.name == "last.ckpt"
+    else:
+        with pytest.raises(ValueError, match="wandb_contents='full'"):
+            select(pose, resume="wandb:team/project/test")
 
 
 def test_custom_checkpoint_provider_and_no_checkpoint_disconnect(pose, tmp_path, monkeypatch):
@@ -1270,3 +1278,50 @@ def test_old_rfdetr_small_loss_weight_in_model_config(tmp_path, override):
         assert tc.cls_loss_coef == (1.5 if override is None else override)
     else:
         assert mc.cls_loss_coef == 1.0
+
+
+@pytest.mark.parametrize("reference", [
+    "wandb:team/project/test",
+    "https://wandb.ai/team/project/runs/test/overview?foo=bar#chart",
+    "https://forge.coreweave.com/wandb/team/project/runs/test",
+])
+def test_wandb_resume_selects_newest_full_with_stale_summary(pose, tmp_path, run, monkeypatch, reference):
+    import wandb
+    _, result = job(pose, tmp_path, run, checkpointing=df.CheckpointConfig(
+        keep_wandb_versions=None, wandb_contents="full"))
+    for epoch in (0, 1):
+        result._capture(None, checkpoints(tmp_path, epoch))
+    best, latest = run.artifacts
+    latest.qualified_name = "team/project/model-test:v10"
+    run.summary.update(best_model_artifact=best.qualified_name, checkpoint_artifact=best.qualified_name)
+    run.artifacts.reverse()
+    for artifact in (latest, best):
+        assert artifact.metadata["latest_checkpoint"]
+        def download(root, artifact=artifact):
+            Path(root).mkdir(parents=True, exist_ok=True)
+            for name, content in artifact.files.items():
+                (Path(root) / name).write_bytes(content)
+        artifact.download = download
+        artifact.verify = lambda root: None
+
+    def lookup(path):
+        assert path == "team/project/test"
+        return run
+
+    def fetch(ref):
+        return next(a for a in run.artifacts if a.qualified_name == ref)
+
+    monkeypatch.setattr(wandb, "Api", lambda: SimpleNamespace(run=lookup, artifact=fetch))
+    loaded = df.Model(reference)
+    for source in (reference, loaded):
+        fresh = select(pose, weights=source)
+        continued = select(pose, resume=source)
+        assert fresh.provenance["name"] == best.qualified_name
+        assert continued.provenance["name"] == latest.qualified_name
+        assert fresh.weights.name == "best.pth" and continued.resume.name == "last.ckpt"
+        assert torch.load(continued.resume, weights_only=False)["epoch"] == 1
+    latest.metadata["latest_checkpoint"] = False
+    assert select(pose, resume=reference).provenance["name"] == best.qualified_name
+    best.metadata["latest_checkpoint"] = False
+    with pytest.raises(ValueError, match="wandb_contents='full'"):
+        select(pose, resume=reference)

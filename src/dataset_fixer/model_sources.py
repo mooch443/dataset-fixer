@@ -14,6 +14,7 @@ import os
 import re
 import tempfile
 import warnings
+import zipfile
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -465,10 +466,11 @@ def _resolve_bundle(path: Path, *, name: str | None, progress: bool) -> Resolved
     )
 
 
-_WANDB_URL = re.compile(r"(?:https?://)?(?:www\.)?wandb\.ai/")
+_WANDB_URL = re.compile(r"(?:https?://)?(?:(?:www\.)?wandb\.ai/|forge\.coreweave\.com/wandb/)")
 
 
 def is_wandb_reference(value: str) -> bool:
+    value = value.strip()
     return value.startswith("wandb:") or _WANDB_URL.match(value) is not None
 
 
@@ -478,12 +480,13 @@ def normalize_wandb_run(value: str) -> str:
         raw = raw.removeprefix("wandb:").strip("/")
     if _WANDB_URL.match(raw):
         parsed = urlparse(raw if "://" in raw else f"https://{raw}")
-        parts = [part for part in parsed.path.split("/") if part]
+        path = parsed.path.removeprefix("/wandb/") if parsed.hostname == "forge.coreweave.com" else parsed.path
+        parts = [part for part in path.split("/") if part]
     else:
         parts = [part for part in raw.split("/") if part]
-    if len(parts) == 4 and parts[2] == "runs":
+    if len(parts) >= 4 and parts[2] == "runs":
         parts = [parts[0], parts[1], parts[3]]
-    if len(parts) != 3:
+    if len(parts) != 3 or parts[-1] == "runs":
         raise ValueError(
             "W&B source must be wandb:entity/project/run-id or a full run URL"
         )
@@ -553,11 +556,57 @@ def _artifact_provenance_path(path: Path) -> Path:
     return cache_root() / "models" / "artifact-provenance" / f"{key}.json"
 
 
+def _resume_artifacts(run: Any, run_path: str) -> list[str]:
+    """Use committed outputs from this run only, even after an interrupted summary update."""
+    project, run_id = run_path.rsplit("/", 1)
+    prefix = f"{project}/model-{getattr(run, 'id', None) or run_id}:v"
+    versions = {}
+    if callable(getattr(run, "logged_artifacts", None)):
+        for artifact in run.logged_artifacts():
+            ref = artifact.qualified_name
+            if (artifact.type == "model" and ref.startswith(prefix)
+                    and ref[len(prefix):].isdigit() and artifact.state == "COMMITTED"):
+                versions[int(ref[len(prefix):])] = ref
+    if versions:
+        return [versions[n] for n in sorted(versions, reverse=True)]
+    summary = dict(getattr(run, "summary", {}) or {})
+    ref = summary.get("checkpoint_artifact") or summary.get("best_model_artifact")
+    return [ref] if ref else []
+
+
+def _best_only_bundle(path: Path) -> bool:
+    """Older and standalone checkpoints still need the trainer's optimizer check."""
+    if path.suffix.lower() != ".zip":
+        return False
+    with zipfile.ZipFile(path) as archive:
+        if "bundle_manifest.json" not in archive.namelist():
+            return False
+        model = json.loads(archive.read("bundle_manifest.json")).get("model") or {}
+    return "latest_checkpoint" in model and not model["latest_checkpoint"]
+
+
+def _best_artifacts(run: Any) -> list[str]:
+    summary = dict(getattr(run, "summary", {}) or {})
+    artifact_ref = summary.get("best_model_artifact") or summary.get("checkpoint_artifact")
+    if artifact_ref is None and callable(getattr(run, "logged_artifacts", None)):
+        try:
+            best_artifacts = [a for a in run.logged_artifacts() if a.type == "model" and "best" in a.aliases]
+        except Exception:
+            # Artifact discovery is optional for legacy runs. An explicitly
+            # recorded artifact below remains authoritative and must verify.
+            warnings.warn("Unable to discover W&B model artifacts; trying legacy run files.", RuntimeWarning, stacklevel=2)
+            best_artifacts = []
+        if len(best_artifacts) == 1:
+            artifact_ref = best_artifacts[0].qualified_name
+    return [artifact_ref] if artifact_ref else []
+
+
 def _download_wandb(
     reference: str,
     *,
     requested: str | None,
     progress: bool,
+    for_resume: bool = False,
 ) -> tuple[Path, Any]:
     try:
         sdk = importlib.import_module("wandb")
@@ -568,20 +617,13 @@ def _download_wandb(
     run_path = normalize_wandb_run(reference)
     api = sdk.Api()
     run = api.run(run_path)
-    summary = dict(getattr(run, "summary", {}) or {})
-    artifact_ref = summary.get("best_model_artifact") or summary.get("checkpoint_artifact")
-    if artifact_ref is None and requested is None and callable(getattr(run, "logged_artifacts", None)):
-        try:
-            best_artifacts = [a for a in run.logged_artifacts() if a.type == "model" and "best" in a.aliases]
-        except Exception:
-            # Artifact discovery is optional for legacy runs. An explicitly
-            # recorded artifact below remains authoritative and must verify.
-            warnings.warn("Unable to discover W&B model artifacts; trying legacy run files.", RuntimeWarning, stacklevel=2)
-            best_artifacts = []
-        if len(best_artifacts) == 1:
-            artifact_ref = best_artifacts[0].qualified_name
-    if artifact_ref and requested is None:
-        artifact = api.artifact(str(artifact_ref))
+    refs = []
+    if requested is None:
+        refs = _resume_artifacts(run, run_path) if for_resume else _best_artifacts(run)
+    for ref in refs:
+        artifact = api.artifact(str(ref))
+        if for_resume and (artifact.metadata or {}).get("latest_checkpoint") is False:
+            continue
         identity = {"name": artifact.qualified_name, "digest": artifact.digest}
         identity_hash = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:20]
         root = cache_root() / "models" / "wandb-artifacts" / identity_hash
@@ -614,8 +656,13 @@ def _download_wandb(
         else:
             candidates = [p for p in root.rglob("*") if p.name in {"best.pt", "best.pth", "checkpoint_best_total.pth", "checkpoint_best.pth"}]
             path = _one(candidates, "best checkpoint in model artifact")
+        if for_resume and _best_only_bundle(path):
+            continue
         _atomic_json(_artifact_provenance_path(path), identity)
         return path, run
+    if refs:
+        raise ValueError("No retained full W&B checkpoint. Use the Drive model.zip backup or "
+                         "weights= for a new run. Publish with wandb_contents='full' to enable resume.")
     remote = _wandb_file(run, requested)
     identity = _remote_identity(run, remote)
     identity_hash = hashlib.sha256(
@@ -890,8 +937,13 @@ def resolve_model_source(
     name: str | None = None,
     run_file: str | None = None,
     progress: bool = True,
+    for_resume: bool = False,
 ) -> ResolvedModelSource:
-    """Resolve local, gdrive: and W&B sources for all model-consuming APIs."""
+    """Resolve local, gdrive: and W&B sources for all model-consuming APIs.
+
+    For W&B runs, for_resume selects the newest full bundle. The training
+    backend selects its recovery member and validates the optimizer state.
+    """
 
     from .model import Model
 
@@ -899,6 +951,12 @@ def resolve_model_source(
         return replace(source, name=name) if name is not None else source
     if isinstance(source, Model):
         resolved = getattr(source, "_resolved_source", None) or resolve_model_source(source.path, progress=progress)
+        # Refresh run-backed models for continuation only. A local model with
+        # tracking metadata or an explicitly chosen run file stays pinned.
+        if (for_resume and resolved.source and is_wandb_reference(resolved.source)
+                and resolved.manifest.get("source_artifact")):
+            return resolve_model_source(resolved.source, name=name or source.name,
+                                        progress=progress, for_resume=True)
         options = {**resolved.options, "kind": source.kind}
         if source.task is not None:
             options["task"] = source.task
@@ -913,7 +971,7 @@ def resolve_model_source(
     run = None
     if is_wandb_reference(raw):
         source_key = f"wandb:{normalize_wandb_run(raw)}"
-        path, run = _download_wandb(source_key, requested=run_file, progress=progress)
+        path, run = _download_wandb(source_key, requested=run_file, progress=progress, for_resume=for_resume)
         resolved_name = name or source_key
     else:
         source_key = raw

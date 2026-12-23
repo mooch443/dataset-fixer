@@ -20,7 +20,7 @@ from .session import TrainingResult, TrainingSession
 
 def train(dataset: Dataset | str | Path, *, type: ModelTypes | str | None = None, version: int | None = None,
           s: str | None = None, model_type: str | None = None, weights: str | Path | Model | None = None,
-          resume: str | Path | None = None, backbone: Any = None, config: TrainingConfig | None = None, augmentations: Any = None,
+          resume: str | Path | Model | None = None, backbone: Any = None, config: TrainingConfig | None = None, augmentations: Any = None,
           checkpointing: CheckpointConfig | CheckpointProvider | None = None, wandb: WandbConfig | bool | None = None,
           callbacks: Sequence[TrainingCallback] = (), session: TrainingSession | None = None) -> TrainingResult:
     """Train using a native backend and return selected weights and evaluation APIs.
@@ -39,7 +39,8 @@ def train(dataset: Dataset | str | Path, *, type: ModelTypes | str | None = None
         weights: Local or ``gdrive:`` checkpoint, model bundle, W&B run, or
             Model initializing a fresh optimizer.
         resume: Full-state checkpoint or bundle from the same supported sources,
-            for example ``gdrive:backups/run/model.zip``. Omit weights when resuming.
+            for example ``gdrive:backups/run/model.zip``. A W&B run reference selects its
+            newest retained full checkpoint. Omit weights when resuming.
         backbone: Identity encoder name or registered custom model instance.
         config: Shared training settings and advanced native backend options.
         augmentations: Pass a list of Albumentations transforms to YOLO, RF-DETR

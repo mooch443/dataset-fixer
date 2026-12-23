@@ -51,7 +51,7 @@ def source_files(request, tmp_path):
     return family, task, local, bundle
 
 
-@pytest.mark.parametrize("source_kind", ["local", "bundle", "gdrive", "gdrive_bundle", "wandb", "wandb_url"])
+@pytest.mark.parametrize("source_kind", ["local", "bundle", "gdrive", "gdrive_bundle", "wandb", "wandb_url", "forge_url"])
 def test_direct_and_collection_loading_resolve_identically(source_files, source_kind, monkeypatch):
     family, task, local, bundle = source_files
     downloads = []
@@ -67,6 +67,7 @@ def test_direct_and_collection_loading_resolve_identically(source_files, source_
         "gdrive_bundle": "gdrive:model.zip",
         "wandb": "wandb:team/project/runs/run123",
         "wandb_url": "https://wandb.ai/team/project/runs/run123",
+        "forge_url": "https://forge.coreweave.com/wandb/team/project/runs/run123/?view=abc#chart",
     }[source_kind]
     direct = df.Model(reference, device="mps")
     collection = df.Model.load_many({"source": reference, "device": "mps"})[0]
@@ -82,7 +83,7 @@ def test_direct_and_collection_loading_resolve_identically(source_files, source_
     assert renamed.name == "renamed" and renamed.path == direct.path
     assert renamed.kind == direct.kind and renamed.geometry == direct.geometry
     assert renamed._resolved_source.manifest == direct._resolved_source.manifest
-    if source_kind in {"wandb", "wandb_url"}:
+    if source_kind in {"wandb", "wandb_url", "forge_url"}:
         assert downloads == ["wandb:team/project/run123"] * 2
         assert direct.source_key == collection.source_key == "wandb:team/project/run123"
         assert direct.wandb == "https://wandb.ai/team/project/runs/run123"

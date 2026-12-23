@@ -80,7 +80,7 @@ def select(dataset, *, type=None, version=None, s=None, model_type=None, weights
     selection = None
     source = weights if weights is not None else resume
     if source is not None:
-        resolved = resolve_model_source(source, progress=False)
+        resolved = resolve_model_source(source, progress=False, for_resume=resume is not None)
         family = ModelTypes(resolved.options.get("kind", "ultralytics"))
         if family == ModelTypes.NNUNET and task == "segment" and model_type is None:
             task = "semantic_segment"

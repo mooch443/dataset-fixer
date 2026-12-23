@@ -428,7 +428,7 @@ def select_identity(dataset, *, backbone=None, weights=None, resume=None, config
     source, meta, provenance = weights if weights is not None else resume, {}, {}
     path, resume_best = None, None
     if source is not None:
-        resolved = resolve_model_source(source, progress=False)
+        resolved = resolve_model_source(source, progress=False, for_resume=resume is not None)
         path = resolved.path
         if resolved.options.get("kind") != "id":
             raise ValueError("ID initialization requires an identity checkpoint or a registered custom model")

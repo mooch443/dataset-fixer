@@ -482,7 +482,11 @@ def upload(
             import wandb
             if getattr(getattr(selected, "settings", None), "mode", None) in {"offline", "disabled", "dryrun"}:
                 raise RuntimeError("Offline W&B cannot confirm remote checkpoint publication")
-            item = wandb.Artifact(f"model-{selected.id}", type="model", metadata={"sha256": bundle.sha256, "bundle_file": bundle.path.name})
+            metadata = {"sha256": bundle.sha256, "bundle_file": bundle.path.name}
+            model = bundle.manifest.get("model") or {}
+            if "latest_checkpoint" in model:
+                metadata["latest_checkpoint"] = bool(model["latest_checkpoint"])
+            item = wandb.Artifact(f"model-{selected.id}", type="model", metadata=metadata)
             item.add_file(str(bundle.path), name=bundle.path.name)
             logged = selected.log_artifact(item, aliases=["latest"])
             committed = logged.wait(timeout=timeout)
