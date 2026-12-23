@@ -474,7 +474,7 @@ def is_wandb_reference(value: str) -> bool:
     return value.startswith("wandb:") or _WANDB_URL.match(value) is not None
 
 
-def normalize_wandb_run(value: str) -> str:
+def normalize_wandb_run(value: str, *, run: Any = None) -> str:
     raw = value.strip()
     if raw.startswith("wandb:"):
         raw = raw.removeprefix("wandb:").strip("/")
@@ -490,14 +490,14 @@ def normalize_wandb_run(value: str) -> str:
         raise ValueError(
             "W&B source must be wandb:entity/project/run-id or a full run URL"
         )
+    parts[2] = str(getattr(run, "id", "") or parts[2]).strip()
     return "/".join(parts)
 
 
 def wandb_run_url(source: str, *, run: Any = None) -> str:
     """Return the canonical run URL while replacing aliases with ``run.id``."""
 
-    entity, project, supplied = normalize_wandb_run(source).split("/")
-    run_id = str(getattr(run, "id", "") or supplied).strip()
+    entity, project, run_id = normalize_wandb_run(source, run=run).split("/")
     return f"https://wandb.ai/{entity}/{project}/runs/{run_id}"
 
 
@@ -972,6 +972,9 @@ def resolve_model_source(
     if is_wandb_reference(raw):
         source_key = f"wandb:{normalize_wandb_run(raw)}"
         path, run = _download_wandb(source_key, requested=run_file, progress=progress, for_resume=for_resume)
+        if for_resume and run is not None:
+            # Use the actual run ID even when the supplied reference was an alias.
+            source_key = f"wandb:{normalize_wandb_run(source_key, run=run)}"
         resolved_name = name or source_key
     else:
         source_key = raw

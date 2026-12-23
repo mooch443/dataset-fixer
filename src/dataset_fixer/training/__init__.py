@@ -50,7 +50,8 @@ def train(dataset: Dataset | str | Path, *, type: ModelTypes | str | None = None
             names and parameters. nnU-Net accepts a callable that customizes its
             pipeline. Pass the same value to Dataset.visualize() for a preview.
         checkpointing: Checkpoint settings/provider overriding session defaults.
-        wandb: W&B settings overriding session defaults; False disables W&B.
+        wandb: Override session defaults. With no override, a W&B resume
+            continues the source run and publishes full checkpoints. False disables logging.
         callbacks: Additional handlers receiving shared TrainingEvent objects.
         session: Active managed context owning later evaluation and publication.
 

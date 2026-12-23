@@ -43,6 +43,8 @@ Copy the URL of a run with a saved model. For `https://wandb.ai/team/project/run
 
 In the [loading example](/inference/models/), use `Model("wandb:team/project/run123")` or `Model("https://wandb.ai/team/project/runs/run123")`. The [`source`](/api/model/#init-source) selects the weights to download. If the run contains several bundles, choose one with [`Model.load_many`](/api/model/#load_many) by setting `source` to `"wandb:team/project/run123"` and `run_file` to the bundle name, such as `"animals-model.zip"`.
 
+For [full-state recovery](/training/checkpoints/), pass the run URL as `resume=`. Leave `wandb` unset on both `train()` and `TrainingSession` to continue that run and publish full checkpoints. For example, `TrainingSession(checkpointing=backups)` still follows the source run, while `TrainingSession(wandb=False)` disables logging. A per-call `wandb` setting overrides the session setting.
+
 ## Google Drive backups
 
 `gdrive:` starts at the root of your mounted or synced My Drive. In Colab, mount Drive at `/content/drive` so that `/content/drive/MyDrive` exists. On a desktop, set `DATASET_FIXER_GDRIVE_DIR` to your local sync folder.

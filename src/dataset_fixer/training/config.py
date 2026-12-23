@@ -78,7 +78,8 @@ class CheckpointConfig(Printable):
         keep_wandb_versions: Retain this many confirmed checkpoint bundles per
             run after replacement is safe; None preserves all versions.
         wandb_contents: 'best' uploads optimizer-free best weights; 'full' also
-            uploads resumable state. Filesystem backups always retain full state.
+            uploads resumable state. Automatic W&B run continuation and filesystem
+            backups always retain full state.
         wandb_upload: 'interval' uploads at every_n_epochs; 'best' uploads each
             newly selected best immediately. Finalization still publishes reports.
     """

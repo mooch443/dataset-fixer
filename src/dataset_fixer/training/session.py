@@ -20,6 +20,7 @@ from typing import Any
 from .._display import Printable
 from ..bundle import Config, Outcome, create
 from ..geometry import Geometry
+from ..model_sources import is_wandb_reference, normalize_wandb_run
 from ..sources import (
     _atomic_json, cache_root, filesystem_path, in_colab,
     sha256_progress, validate_drive_destination, verified_copy,
@@ -490,7 +491,8 @@ class TrainingSession(Printable):
 
     Parameters:
         checkpointing: Default CheckpointConfig or custom CheckpointProvider.
-        wandb: Default WandbConfig; None/False disables managed W&B logging.
+        wandb: Default WandbConfig. None continues the source run for W&B
+            resumes only. False disables managed logging.
         callbacks: Shared event handlers supplemented by per-train callbacks.
         disconnect: False, or 'after_safe' to disconnect Colab after publication.
         disconnect_delay: Seconds to leave Colab connected after safety checks.
@@ -539,6 +541,16 @@ class TrainingSession(Printable):
             settings = chosen
         else:
             provider, settings = chosen, chosen.config
+        selected_wandb = wandb if wandb is not None else self.wandb
+        source = selection.provenance.get("source")
+        auto_resume = (selected_wandb is None and selection.resume is not None
+                       and isinstance(source, str) and is_wandb_reference(source))
+        if auto_resume:
+            entity, project, run_id = normalize_wandb_run(source).split("/")
+            selected_wandb = WandbConfig(entity=entity, project=project,
+                                         init={"id": run_id, "resume": "must"})
+            # A best-only replacement could prune the only recovery checkpoint.
+            settings = replace(settings, wandb_contents="full")
         folder = filesystem_path(settings.backup_dir) if settings.backup_dir else None
         output = filesystem_path(config.output_dir) if config.output_dir else cache_root() / "training" / f"{selection.family.name.lower()}-{uuid.uuid4().hex[:10]}"
         output = output.resolve()
@@ -546,7 +558,6 @@ class TrainingSession(Printable):
         if folder is not None:
             validate_drive_destination(folder)
         output.mkdir(parents=True, exist_ok=False)
-        selected_wandb = wandb if wandb is not None else self.wandb
         run, owns = None, False
         if selected_wandb not in (None, False):
             if not isinstance(selected_wandb, WandbConfig):
@@ -556,14 +567,24 @@ class TrainingSession(Printable):
                 try:
                     import wandb as sdk
                     if _run_available(sdk.run):
-                        raise ValueError("An active W&B run exists; pass WandbConfig(run=wandb.run) to adopt it explicitly")
-                    options = dict(selected_wandb.init)
-                    options.update(project=selected_wandb.project, entity=selected_wandb.entity,
-                                   name=selected_wandb.name or output.name, dir=str(output))
-                    print("Initializing W&B run", flush=True)
-                    run, owns = sdk.init(**options), True
+                        if not auto_resume or (sdk.run.entity, sdk.run.project, sdk.run.id) != (entity, project, run_id):
+                            raise ValueError("An active W&B run exists; pass WandbConfig(run=wandb.run) to adopt it explicitly")
+                        run = sdk.run
+                    else:
+                        options = dict(selected_wandb.init)
+                        options.update(project=selected_wandb.project, entity=selected_wandb.entity, dir=str(output))
+                        if not auto_resume:
+                            options["name"] = selected_wandb.name or output.name
+                        print("Initializing W&B run", flush=True)
+                        run, owns = sdk.init(**options), True
+                        if auto_resume and (not run.resumed or (run.entity, run.project, run.id) != (entity, project, run_id)):
+                            run.finish(exit_code=1)
+                            raise RuntimeError("The W&B SDK did not resume the requested run")
                     print("W&B run ready", flush=True)
                 except Exception as error:
+                    if auto_resume:
+                        raise RuntimeError(f"Could not resume {source}. Set wandb=False for local training "
+                                           "or pass a WandbConfig to override the destination.") from error
                     warnings.warn(f"W&B initialization unavailable; training continues locally: {error}")
         result = TrainingResult(dataset, selection, config, output, self, settings, provider,
                                 (*self.callbacks, *callbacks), run, owns)

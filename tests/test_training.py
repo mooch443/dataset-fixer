@@ -1325,3 +1325,62 @@ def test_wandb_resume_selects_newest_full_with_stale_summary(pose, tmp_path, run
     best.metadata["latest_checkpoint"] = False
     with pytest.raises(ValueError, match="wandb_contents='full'"):
         select(pose, resume=reference)
+
+
+def test_auto_resume_wandb_session_publishes_full_checkpoint(pose, tmp_path, run, monkeypatch):
+    import wandb
+    calls = []
+    run.resumed = True
+    monkeypatch.setattr(wandb, "run", None)
+    monkeypatch.setattr(wandb, "init", lambda **options: calls.append(options) or run)
+    base = select(pose, type=df.ModelTypes.RFDETR)
+    selected = replace(base, resume=tmp_path / "last.ckpt", provenance={"source": "wandb:team/project/test"})
+    backups = df.CheckpointConfig(backup_dir=tmp_path / "backups", keep_wandb_versions=None)
+    config = df.TrainingConfig(output_dir=tmp_path / "continued", resolution=96, epochs=3)
+    with df.TrainingSession(checkpointing=backups) as session:
+        result = session._register(pose, selected, config)
+        assert calls == [dict(entity="team", project="project", id="test", resume="must", dir=str(config.output_dir))]
+        assert result.owns_run and result.wandb_run is run
+        assert result.checkpoint_config == replace(backups, wandb_contents="full")
+        assert backups.wandb_contents == "best"
+        result._capture(None, checkpoints(tmp_path, 1))
+        with zipfile.ZipFile(io.BytesIO(next(iter(run.artifacts[-1].files.values())))) as archive:
+            assert "weights/last.ckpt" in archive.namelist()
+    assert run.closed
+
+
+def test_auto_resume_wandb_overrides_and_local_sources(pose, tmp_path, run, monkeypatch):
+    import wandb
+    monkeypatch.setattr(wandb, "init", lambda **kw: pytest.fail("unexpected initialization"))
+    selection = replace(select(pose, type=df.ModelTypes.RFDETR), resume=tmp_path / "last.ckpt",
+                        provenance={"source": "wandb:team/project/test"})
+    tracking = df.WandbConfig(run=run)
+    def register(name, selected=selection, default=None, override=None):
+        config = df.TrainingConfig(output_dir=tmp_path / name, resolution=96)
+        return df.TrainingSession(wandb=default)._register(pose, selected, config, wandb=override)
+    assert register("session-off", default=False).wandb_run is None
+    assert register("session-run", default=tracking).wandb_run is run
+    assert register("call-off", default=tracking, override=False).wandb_run is None
+    assert register("call-run", default=False, override=tracking).wandb_run is run
+    assert register("fresh", replace(selection, weights=selection.resume, resume=None)).wandb_run is None
+    for i, source in enumerate(["gdrive:backup/model.zip", str(tmp_path / "model.zip")]):
+        assert register(f"local-{i}", replace(selection, provenance={"source": source})).wandb_run is None
+    monkeypatch.setattr(wandb, "run", run)
+    adopted = register("active")
+    assert adopted.wandb_run is run and not adopted.owns_run
+    run.id = "different"
+    with pytest.raises(RuntimeError, match="Could not resume"):
+        register("other-active")
+    assert not run.closed
+
+
+def test_auto_resume_wandb_does_not_fall_back_to_new_run(pose, tmp_path, run, monkeypatch):
+    import wandb
+    monkeypatch.setattr(wandb, "run", None)
+    monkeypatch.setattr(wandb, "init", lambda **options: run)
+    run.resumed = False
+    selection = replace(select(pose, type=df.ModelTypes.RFDETR), resume=tmp_path / "last.ckpt",
+                        provenance={"source": "wandb:team/project/test"})
+    with pytest.raises(RuntimeError, match="Could not resume.*wandb=False"):
+        df.TrainingSession()._register(pose, selection, df.TrainingConfig(output_dir=tmp_path / "failed"))
+    assert run.closed and not run.artifacts
