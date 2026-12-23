@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 from PIL import Image
 
-from dataset_fixer import Dataset, id, TrainingConfig
+from dataset_fixer import TrainingSession, Dataset, id, TrainingConfig
 from dataset_fixer.id.data import ImageRef, SampleIndex, index_of, as_dataset
 
 pytestmark = pytest.mark.skipif(
@@ -182,27 +182,31 @@ def test_train_reload_transfer_resume(identity_data, tmp_path, monkeypatch):
     assert 'rank1' in report.ranking
     assert len(index_of(result._identity_protocol.queries['test'])) == 10
     with pytest.raises(ValueError, match='same validation_samples'):
-        id.train(identity_data, resume=result.resumable_checkpoint, config=TrainingConfig(
-            epochs=2, batch_size=4, workers=0, augmentation_samples=0, output_dir=tmp_path/'changed-validation',
-            backend_options={**options, 'validation_samples': 4}))
+        with TrainingSession(resume=result.resumable_checkpoint) as session:
+            session.train(identity_data, type="id", config=TrainingConfig(
+                epochs=2, batch_size=4, workers=0, augmentation_samples=0, output_dir=tmp_path/'changed-validation',
+                backend_options={**options, 'validation_samples': 4}))
     legacy = torch.load(result.resumable_checkpoint, weights_only=False)
     legacy['identity'].pop('augmentation_rng')
     legacy_path = tmp_path/'legacy.ckpt'
     torch.save(legacy, legacy_path)
     with pytest.raises(ValueError, match='same augmentation_rng'):
-        id.train(identity_data, resume=legacy_path, config=TrainingConfig(
-            epochs=2, batch_size=4, workers=0, augmentation_samples=0, output_dir=tmp_path/'legacy-resume',
-            backend_options=options))
+        with TrainingSession(resume=legacy_path) as session:
+            session.train(identity_data, type="id", config=TrainingConfig(
+                epochs=2, batch_size=4, workers=0, augmentation_samples=0, output_dir=tmp_path/'legacy-resume',
+                backend_options=options))
     legacy = torch.load(result.resumable_checkpoint, weights_only=False)
     legacy['identity']['sampling']['batch_order'] = 'diverse_v1'
     legacy_order = tmp_path/'legacy-order.ckpt'
     torch.save(legacy, legacy_order)
     with pytest.raises(ValueError, match='same sampling'):
-        id.train(identity_data, resume=legacy_order, config=TrainingConfig(
-            epochs=2, batch_size=4, workers=0, augmentation_samples=0, output_dir=tmp_path/'legacy-order-resume',
-            backend_options=options))
-    resumed = id.train(identity_data, resume=f"gdrive:{result.resumable_checkpoint.relative_to(tmp_path)}", augmentations=[],
-        config=TrainingConfig(epochs=2, batch_size=4, workers=0, augmentation_samples=0, output_dir='gdrive:resumed', backend_options=options))
+        with TrainingSession(resume=legacy_order) as session:
+            session.train(identity_data, type="id", config=TrainingConfig(
+                epochs=2, batch_size=4, workers=0, augmentation_samples=0, output_dir=tmp_path/'legacy-order-resume',
+                backend_options=options))
+    with TrainingSession(resume=f"gdrive:{result.resumable_checkpoint.relative_to(tmp_path)}") as session:
+        resumed = session.train(identity_data, type="id", augmentations=[],
+            config=TrainingConfig(epochs=2, batch_size=4, workers=0, augmentation_samples=0, output_dir='gdrive:resumed', backend_options=options))
     assert resumed.output_dir == tmp_path/'resumed'
     assert torch.load(resumed.resumable_checkpoint, weights_only=False)['epoch'] == 1
     uninterrupted = id.train(identity_data, backbone='test-tiny', augmentations=[],
@@ -326,7 +330,7 @@ def test_identity_wandb_lifecycle(identity_data, tmp_path, monkeypatch, run):
         self.log('val_loss', torch.tensor([3.,2.,2.,1.][self.current_epoch]), on_epoch=True, batch_size=len(batch[1]))
     monkeypatch.setattr(_IdentityModule, 'validation_step', validation)
     with df.TrainingSession(wandb=df.WandbConfig(run=run)) as session:
-        result = id.train(identity_data, backbone='wandb-tiny', augmentations=[], session=session,
+        result = session.train(identity_data, type="id", backbone='wandb-tiny', augmentations=[],
             config=TrainingConfig(epochs=4,batch_size=4,workers=0,augmentation_samples=3,output_dir=tmp_path/'wandb-run',
                 backend_options=dict(pretrained=False,embedding_dim=8,trainer=dict(enable_progress_bar=False,enable_model_summary=False,num_sanity_val_steps=0))))
         assert result.checkpoint_config.wandb_upload == 'best'
@@ -399,8 +403,9 @@ def test_resume_preserves_best_when_validation_does_not_improve(identity_data, t
                  trainer=dict(enable_progress_bar=False,enable_model_summary=False,num_sanity_val_steps=0))
     first=id.train(identity_data,backbone='resume-tiny',augmentations=[],config=TrainingConfig(
         epochs=1,batch_size=4,workers=0,augmentation_samples=0,output_dir=tmp_path/'first',backend_options=options))
-    resumed=id.train(identity_data,resume=first.bundle.path,config=TrainingConfig(
-        epochs=2,batch_size=4,workers=0,augmentation_samples=0,output_dir=tmp_path/'second',backend_options=options))
+    with TrainingSession(resume=first.bundle.path) as session:
+        resumed=session.train(identity_data, type="id", config=TrainingConfig(
+            epochs=2,batch_size=4,workers=0,augmentation_samples=0,output_dir=tmp_path/'second',backend_options=options))
     original=torch.load(first.best_weights,weights_only=False)
     selected=torch.load(resumed.best_weights,weights_only=False)
     assert selected['epoch']==original['epoch']==0

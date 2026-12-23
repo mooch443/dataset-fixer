@@ -15,7 +15,12 @@ import traceback
 import warnings
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Sequence
+
+if TYPE_CHECKING:
+    from ..dataset import Dataset
+    from ..id.evaluation import Protocol
+    from ..model import Model
 
 from .._display import Printable
 from ..bundle import Config, Outcome, create
@@ -27,7 +32,8 @@ from ..sources import (
 )
 from ..utils import to_jsonable
 from ..wandb import _optional_logging, _run_available
-from .config import CheckpointConfig, Checkpoints, ModelTypes, TrainingEvent, WandbConfig
+from .config import (CheckpointConfig, CheckpointProvider, Checkpoints, ModelTypes,
+                     TrainingCallback, TrainingConfig, TrainingEvent, WandbConfig)
 from .selection import dataset_schema
 
 
@@ -498,6 +504,9 @@ class TrainingSession(Printable):
     leaving its context. Disconnect requires a configured persistent destination.
 
     Parameters:
+        resume: Full checkpoint, bundle, Model or W&B run reference for one
+            training call. A run reference selects its latest full checkpoint
+            and continues the same W&B history unless tracking is overridden.
         checkpointing: Default CheckpointConfig or custom CheckpointProvider.
         wandb: Default WandbConfig. None continues the source run for W&B
             resumes only. False disables managed logging.
@@ -505,11 +514,12 @@ class TrainingSession(Printable):
         disconnect: False, or 'after_safe' to disconnect Colab after publication.
         disconnect_delay: Seconds to leave Colab connected after safety checks.
     """
-    def __init__(self, *, checkpointing=None, wandb=None, callbacks=(), disconnect=False, disconnect_delay=30):
+    def __init__(self, *, resume: str | Path | Model | None = None, checkpointing=None, wandb=None, callbacks=(), disconnect=False, disconnect_delay=30):
         if disconnect not in {False, "after_safe"}:
             raise ValueError("disconnect must be False or 'after_safe'")
         if disconnect_delay < 0:
             raise ValueError("disconnect_delay cannot be negative")
+        self.resume = resume
         self.checkpointing = checkpointing
         self.wandb = wandb
         self.callbacks = tuple(callbacks)
@@ -536,6 +546,82 @@ class TrainingSession(Printable):
         finally:
             self.active = False
         return False
+
+    def train(self, dataset: Dataset | Protocol | str | Path, *, type: ModelTypes | str | None = None, version: int | None = None,
+              s: str | None = None, model_type: str | None = None, weights: str | Path | Model | None = None,
+              backbone: Any = None, config: TrainingConfig | None = None, augmentations: Any = None,
+              checkpointing: CheckpointConfig | CheckpointProvider | None = None, wandb: WandbConfig | bool | None = None,
+              callbacks: Sequence[TrainingCallback] = ()) -> TrainingResult:
+        """Train in this active session. A recovery session accepts one training call.
+
+        Set resume on TrainingSession to continue the optimizer and scheduler.
+        Omit weights when resuming. Use a fresh session for independent runs.
+
+        Parameters:
+            dataset: Validated Dataset, identity Protocol or a source accepted by Dataset.open().
+            type: Native model family; inferred from weights, otherwise YOLO.
+            version: Installed YOLO architecture generation, or nnU-Net version 2.
+            s: Installed native model size/variant selector.
+            model_type: Explicit task override; None infers validated annotations.
+            weights: Local or ``gdrive:`` checkpoint, model bundle, W&B run, or
+                Model initializing a fresh optimizer.
+            backbone: Identity encoder name or registered custom model instance.
+            config: Shared training settings and advanced native backend options.
+            augmentations: Pass a list of Albumentations transforms to YOLO, RF-DETR
+                (CPU augmentation) or identification. Use None for native defaults.
+                YOLO also accepts an options dictionary with an augmentations list
+                and settings like mosaic. RF-DETR accepts a dictionary of transform
+                names and parameters. nnU-Net accepts a callable that customizes its
+                pipeline. Pass the same value to Dataset.visualize() for a preview.
+            checkpointing: Checkpoint settings/provider overriding session defaults.
+            wandb: Override session defaults. With no override, a W&B resume
+                continues the source run and publishes full checkpoints. False disables logging.
+            callbacks: Additional handlers receiving shared TrainingEvent objects.
+
+        Returns:
+            Selected best weights, resumable state, model, and evaluation methods.
+        """
+        from . import _train
+        if not self.active:
+            raise ValueError("Use TrainingSession in a with-block")
+        if self.resume is not None:
+            if self.results:
+                raise ValueError("A recovery session can resume only once. Open a new TrainingSession.")
+            if weights is not None:
+                raise ValueError("Choose either TrainingSession(resume=...) or train(weights=...).")
+        from ..dataset import Dataset
+        from .selection import select
+        protocol = None
+        resume = self.resume
+        if type is None and not isinstance(dataset, (Dataset, str, Path)):
+            from ..id.evaluation import Protocol
+            if isinstance(dataset, Protocol):
+                type = ModelTypes.ID
+        if type == "id" or getattr(getattr(dataset, "task", None), "value", None) == "id":
+            from ..id.evaluation import Protocol
+            protocol = dataset if isinstance(dataset, Protocol) else Protocol(dataset if isinstance(dataset, Dataset) else Dataset.open(dataset, format="identity_manifest"))
+            dataset = protocol.training
+            type = ModelTypes.ID
+        if backbone is not None and type != ModelTypes.ID:
+            raise ValueError("backbone is an identity-model option")
+        if not isinstance(dataset, Dataset):
+            dataset = Dataset.open(dataset)
+        dataset.assert_trainable(backend=False)
+        if not {"train", "val"} <= set(dataset.splits):
+            raise ValueError("Training requires explicit train and validation splits")
+        config = config or TrainingConfig()
+        if type == ModelTypes.ID:
+            from ..id.training import select_identity
+            if version is not None or s is not None or model_type not in (None, "id"):
+                raise ValueError("Identity models use backbone= instead of detector version/size/task selectors")
+            selection = select_identity(dataset, backbone=backbone, weights=weights, resume=resume, config=config)
+            selection.metadata["protocol"] = protocol
+        else:
+            selection = select(dataset, type=type, version=version, s=s, model_type=model_type,
+                               weights=weights, resume=resume, config=config)
+        from .augmentations import validate_augmentations
+        validate_augmentations(selection.family, config, augmentations)
+        return _train(dataset, selection, config, augmentations, checkpointing, wandb, callbacks, self)
 
     def _register(self, dataset, selection, config, *, checkpointing=None, wandb=None, callbacks=()):
         import uuid

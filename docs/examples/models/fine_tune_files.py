@@ -24,12 +24,11 @@ settings = df.TrainingConfig(
 )
 
 with df.TrainingSession() as session:
-    adapted = df.train(
+    adapted = session.train(
         training_data,
         weights=base,
         augmentations=transforms,
         config=settings,
-        session=session,
     )
 
 print("Selected checkpoint", adapted.best_weights.name)

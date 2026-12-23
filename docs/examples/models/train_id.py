@@ -9,12 +9,11 @@ options = {
 }
 
 with df.TrainingSession(checkpointing=checkpointing) as session:
-    result = id.train(
+    result = session.train(
         protocol,
         backbone="resnet18",
         augmentations=[],
         config=replace(config, backend_options=options),
-        session=session,
     )
 
 print(result.bundle.path)

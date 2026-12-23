@@ -1010,8 +1010,9 @@ def test_native_yolo_one_epoch(pose, tmp_path, run):
     with pytest.raises(ValueError, match="Change resolution"):
         select(pose, resume=result.bundle.path, config=df.TrainingConfig(resolution=96))
     starts.clear()
-    resumed = df.train(pose, resume=result.bundle.path, callbacks=[started], config=replace(result.config,
-                      output_dir=tmp_path / "resumed", epochs=2))
+    with df.TrainingSession(resume=result.bundle.path) as session:
+        resumed = session.train(pose, callbacks=[started], config=replace(result.config,
+                          output_dir=tmp_path / "resumed", epochs=2))
     assert starts[0][0] == 1 and starts[0][1] > 0 and resumed.best_weights.is_file()
     pose.visualize(augmentations={"mosaic": 0.0}, type=df.ModelTypes.YOLO, version=26, s="n",
                             config=df.TrainingConfig(resolution=64, workers=0), samples=1,
@@ -1340,13 +1341,27 @@ def test_auto_resume_wandb_session_publishes_full_checkpoint(pose, tmp_path, run
     selected = replace(base, resume=tmp_path / "last.ckpt", provenance={"source": "wandb:team/project/test"})
     backups = df.CheckpointConfig(backup_dir=tmp_path / "backups", keep_wandb_versions=None)
     config = df.TrainingConfig(output_dir=tmp_path / "continued", resolution=96, epochs=3)
-    with df.TrainingSession(checkpointing=backups) as session:
-        result = session._register(pose, selected, config)
+    from dataset_fixer.training.backends import ADAPTERS
+    resolutions = []
+    def resolve(dataset, **kwargs):
+        resolutions.append(kwargs["resume"])
+        return selected
+    def fit(result, prepared, augmentations):
+        result._capture(None, checkpoints(tmp_path, 1))
+    monkeypatch.setattr("dataset_fixer.training.selection.select", resolve)
+    monkeypatch.setitem(ADAPTERS, df.ModelTypes.RFDETR, fit)
+    source = selected.provenance["source"]
+    with df.TrainingSession(resume=source, checkpointing=backups) as session:
+        with pytest.raises(ValueError, match="weights"):
+            session.train(pose, weights="other.pt")
+        result = session.train(pose, config=config)
+        with pytest.raises(ValueError, match="only once"):
+            session.train(pose, config=config)
+        assert resolutions == [source]
         assert calls == [dict(entity="team", project="project", id="test", resume="must", dir=str(config.output_dir))]
         assert result.owns_run and result.wandb_run is run
         assert result.checkpoint_config == replace(backups, wandb_contents="full")
         assert backups.wandb_contents == "best"
-        result._capture(None, checkpoints(tmp_path, 1))
         with zipfile.ZipFile(io.BytesIO(next(iter(run.artifacts[-1].files.values())))) as archive:
             assert "weights/last.ckpt" in archive.namelist()
     assert run.closed
@@ -1387,3 +1402,21 @@ def test_auto_resume_wandb_does_not_fall_back_to_new_run(pose, tmp_path, run, mo
     with pytest.raises(RuntimeError, match="Could not resume.*wandb=False"):
         df.TrainingSession()._register(pose, selection, df.TrainingConfig(output_dir=tmp_path / "failed"))
     assert run.closed and not run.artifacts
+
+def test_session_owns_recovery(pose):
+    session = df.TrainingSession(resume="last.ckpt")
+    with pytest.raises(ValueError, match="with-block"):
+        session.train(pose)
+    with pytest.raises(TypeError, match="resume"):
+        df.train(pose, resume="last.ckpt")
+    with pytest.raises(TypeError, match="session"):
+        df.train(pose, session=session)
+    with pytest.raises(TypeError, match="resume"):
+        session.train(pose, resume="last.ckpt")
+
+
+def test_backend_options_must_be_a_mapping():
+    with pytest.raises(TypeError, match="backend_options.*tuple.*trailing comma"):
+        df.TrainingConfig(backend_options=({"lr_scheduler": "cosine"},))
+    with pytest.raises(TypeError, match="backend_options.*list"):
+        df.TrainingConfig(backend_options=[])

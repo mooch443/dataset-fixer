@@ -4,7 +4,7 @@ options = {
 }
 
 with df.TrainingSession(checkpointing=checkpointing) as session:
-    result = df.train(
+    result = session.train(
         dataset,
         type=df.ModelTypes.NNUNET,
         version=2,
@@ -15,7 +15,6 @@ with df.TrainingSession(checkpointing=checkpointing) as session:
             batch_size=1,
             backend_options=options,
         ),
-        session=session,
     )
 
 print(result.bundle.path)

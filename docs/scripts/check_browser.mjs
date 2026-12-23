@@ -73,8 +73,8 @@ try {
   }
   for (const [path, name, pattern] of [
     ['/training/train/', 'models/fine_tune_files', /result\.bundle\.path[\s\S]*base = df\.Model\("animals-model\.zip"\)[\s\S]*weights=base[\s\S]*adapted\.bundle\.path/],
-    ['/training/train/', 'models/fine_tune', /result = df\.train\([\s\S]*base = result\.bundle\.path[\s\S]*weights=base/],
-    ['/training/checkpoints/', 'models/resume_wandb', /resume=source[\s\S]*forge\.coreweave\.com\/wandb\/team\/project\/runs\/run123[\s\S]*start_training = False/],
+    ['/training/train/', 'models/fine_tune', /result = session\.train\([\s\S]*base = result\.bundle\.path[\s\S]*weights=base/],
+    ['/training/checkpoints/', 'models/resume_wandb', /TrainingSession\(resume=source\)[\s\S]*session\.train\([\s\S]*forge\.coreweave\.com\/wandb\/team\/project\/runs\/run123[\s\S]*start_training = False/],
     ['/inference/models/', 'models/local', /from dataset_fixer import Model\s+model = Model\("local.pt"\)/],
     ['/inference/models/', 'models/reopen', /Model\("animals-model.zip"\)/],
     ['/inference/predict/', 'models/reference', /task = "segment"[\s\S]*reference = dataset.export/],
@@ -104,7 +104,7 @@ try {
       await direct.filter({hasText:'Copied ✓'}).waitFor();
       const code = await page.evaluate(() => navigator.clipboard.readText());
       if (name === 'models/fine_tune_files') {
-        assert.match(code, /import dataset_fixer as df[\s\S]*df\.Dataset\.open\("dataset"\)[\s\S]*base = df\.Model\("animals-model\.zip"\)[\s\S]*with df\.TrainingSession\(\) as session:[\s\S]*df\.train\([\s\S]*weights=base[\s\S]*session=session/);
+        assert.match(code, /import dataset_fixer as df[\s\S]*df\.Dataset\.open\("dataset"\)[\s\S]*base = df\.Model\("animals-model\.zip"\)[\s\S]*with df\.TrainingSession\(\) as session:[\s\S]*session\.train\([\s\S]*weights=base/);
         assert.doesNotMatch(code, /synthetic\.generate/);
       } else {
         assert.match(code, /from dataset_fixer import .*Model/);

@@ -11,10 +11,12 @@ COMPARED = (*PREDICTED, "models/compare")
 USAGE = {
     "TrainingConfig": ("Limit a trial run to one epoch on the CPU.", "models/config", ()),
     "CheckpointConfig": ("Save the checkpoint at the end of the first epoch.", "models/config", ()),
-    "TrainingSession": ("Train the detector and finish writing its checkpoint at the end of the block.", "models/train_yolo", CONFIGURED),
+    "TrainingSession": ("Configure W&B tracking and full recovery checkpoints before training.", "models/tracking_config", ()),
     "bundle.Config": ("Keep the dataset name and model geometry with the checkpoint.", "models/bundle", LOADED),
     "bundle.Outcome": ("Choose the checkpoint to package with the model settings.", "models/bundle", LOADED),
-    "train": ("Train a small detector on two clips and reserve two more for validation.",
+    "train": ("Start a fresh run and verify the backup in a local example folder.",
+              "models/drive_backup", (*TRAINED, "models/drive_setup")),
+    "TrainingSession.train": ("Train a small detector on two clips and reserve two more for validation.",
               "models/train_yolo", CONFIGURED),
     "CheckpointProvider.checkpoints": ("Try a checkpoint provider that adds your notes to the native files.",
                                        "models/provider", TRAINED),
@@ -155,6 +157,8 @@ def check(run, scope, task, figures):
 
 
 EXPLANATIONS = {
+    "models/drive_backup": "The [backup](/api/checkpointconfig/#backup_dir) has the same digest as the local bundle. "
+                           "Reopening it identifies an Ultralytics detection model.",
     "models/config": "The first record shows a single [epoch](/api/trainingconfig/#epochs) with two images per batch. "
                      "The second sets the [checkpoint interval](/api/checkpointconfig/#every_n_epochs) to one epoch.",
     "models/train_yolo": "The YAML file initializes the detector locally. When the [session](/api/trainingsession/) "

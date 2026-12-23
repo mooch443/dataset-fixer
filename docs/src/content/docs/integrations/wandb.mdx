@@ -23,7 +23,7 @@ To recover after an interruption, save the optimizer state along with the model.
 
 The [project](/api/wandbconfig/#project) is `dataset-fixer-demo` and the [display name](/api/wandbconfig/#name) is `animals`. The last line confirms that [`wandb_contents="full"`](/api/checkpointconfig/#wandb_contents) includes the state needed to [resume from W&B](/training/checkpoints/#resume-from-wb-or-drive). New runs otherwise upload only the best weights.
 
-To publish a run, [sign in to W&B](https://docs.wandb.ai/models/ref/cli/wandb-login). In the [training script](/training/train/#fit-the-model), define `tracking` and `backups` as above and use [`TrainingSession(wandb=tracking, checkpointing=backups)`](/api/trainingsession/#init-wandb) around `df.train()`. Use [`WandbConfig(run=run)`](/api/wandbconfig/#run) if you already have an active run.
+To publish a run, [sign in to W&B](https://docs.wandb.ai/models/ref/cli/wandb-login). In the [training script](/training/train/#fit-the-model), define `tracking` and `backups` as above and use [`TrainingSession(wandb=tracking, checkpointing=backups)`](/api/trainingsession/#init-wandb) around `session.train()`. Use [`WandbConfig(run=run)`](/api/wandbconfig/#run) if you already have an active run.
 
 When training starts, the framework tags the run with the device the trainer selected, including automatic selection. Apple MPS uses `metal`, NVIDIA CUDA uses `cuda`, and CPU uses `cpu`. Resuming on a different device replaces the previous device tag and preserves other tags.
 
@@ -45,7 +45,7 @@ Copy the run link from W&B or CoreWeave Forge. In `https://forge.coreweave.com/w
 
 In the [loading example](/inference/models/), use `Model("wandb:team/project/run123")` or paste the W&B or Forge link directly into [`Model()`](/api/model/#init-source). For a specific file uploaded to the run, use [`Model.load_many`](/api/model/#load_many) with `source="wandb:team/project/run123"` and `run_file="animals-model.zip"` in the same model entry.
 
-To [finish an interrupted run](/training/checkpoints/#resume-from-wb-or-drive), pass the URL to [`resume`](/api/train/#resume). Leave [`wandb`](/api/train/#wandb) unset on both `df.train()` and [`TrainingSession`](/api/trainingsession/#init-wandb) to continue the same history and publish full checkpoints. Use `wandb=False` to download the checkpoint and keep subsequent training local.
+To [finish an interrupted run](/training/checkpoints/#resume-from-wb-or-drive), pass the URL to [`resume`](/api/trainingsession/#init-resume). Leave [`wandb`](/api/trainingsession/#train-wandb) unset on both `session.train()` and [`TrainingSession`](/api/trainingsession/#init-wandb) to continue the same history and publish full checkpoints. Use `wandb=False` to download the checkpoint and keep subsequent training local.
 
 ## Google Drive backups
 

@@ -65,7 +65,7 @@ USAGE = {
     "id.Protocol": ("Select up to two reference images per animal before training.", "models/train_id", _SETUP),
     "id.from_dataset": ("Count the labeled boxes for each animal across the four clips.", "models/id_crops", _DATA),
     "id.stats": ("Check how many crops and clips each of the three animals contributes.", "models/id_crops", _DATA),
-    "id.train": ("Train an encoder and select two reference crops per animal for enrollment.", "models/train_id", _SETUP),
+    "id.train": ("Train an encoder with a reserved identity for open-set evaluation.", "models/id_train_open", _OPEN),
     "Model.enroll": ("Match a validation crop against the animals in the training clips.", "models/predict_id", _TRAINED),
     "Model.embed": ("Compare the first validation crop with each enrolled animal.", "models/id_scores", _ENROLLED),
     "id.Gallery.scores": ("Print the first query’s best similarity to each animal.", "models/id_scores", _ENROLLED),

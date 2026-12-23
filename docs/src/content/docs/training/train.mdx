@@ -96,7 +96,7 @@ The [`TrainingConfig`](/api/trainingconfig/) starts with [one epoch](/api/traini
 
     <Example name="models/train_id" />
 
-    With `task = "id"`, the script crops individual animals. [`id.Protocol`](/api/id/protocol/) selects [up to two reference images](/api/id/protocol/#gallery_samples) per animal for enrollment. [`id.train`](/api/id/train/) starts the encoder with random weights.
+    With `task = "id"`, the script crops individual animals. [`id.Protocol`](/api/id/protocol/) selects [up to two reference images](/api/id/protocol/#gallery_samples) per animal for enrollment. [`session.train`](/api/trainingsession/#train) starts the encoder with random weights.
   </TabItem>
 </Tabs>
 
@@ -104,7 +104,7 @@ Each run prints the [path](/api/bundle/bundle/#path) of its [model ZIP](/inferen
 
 ## Fine-tune an existing model
 
-Suppose you labeled more clips of the same animals. Pass the original model to [`df.train()`](/api/train/#weights) as `weights`. The [`TrainingSession`](/api/trainingsession/) manages the new run and saves its results.
+Suppose you labeled more clips of the same animals. Pass the original model to [`session.train()`](/api/trainingsession/#train-weights) as `weights`. The [`TrainingSession`](/api/trainingsession/) manages the new run and saves its results.
 
 For a YOLO or RF-DETR model, put the updated training and validation splits in `dataset/` and the [saved model bundle](/inference/models/#open-a-saved-bundle) in `animals-model.zip`. Use **Copy code** with your files, or **Copy sample script** to create both from scratch with a small YOLO detector.
 
@@ -127,16 +127,16 @@ The two paths show where each session saved its model. This example reuses [`res
 
 ### Weights or resume?
 
-Pass exactly one of these arguments to [`df.train()`](/api/train/) when starting from a checkpoint. Suppose the last checkpoint was saved after 12 epochs and you set [`epochs=20`](/api/trainingconfig/#epochs).
+Use `session.train(weights=source)` for a fresh optimizer or `TrainingSession(resume=source)` for full recovery. Suppose the last checkpoint was saved after 12 epochs and you set [`epochs=20`](/api/trainingconfig/#epochs).
 
 | Argument | What happens next |
 | --- | --- |
 | [`weights`](/api/train/#weights) | Fine-tune the best model in the bundle with a fresh optimizer for **20 new epochs**. |
-| [`resume`](/api/train/#resume) | Restore the last saved model and optimizer and train the **8 remaining epochs**. |
+| [`resume`](/api/trainingsession/#init-resume) | Restore the last saved model and optimizer and train the **8 remaining epochs**. |
 
-**Using a W&B or CoreWeave Forge link?** [`resume` continues the original run](/training/checkpoints/#resume-from-wb-or-drive) and uploads full checkpoints by default. Add [`wandb=False`](/api/train/#wandb) to download the checkpoint and continue locally. [`weights`](/api/train/#weights) starts a separate experiment.
+**Using a W&B or CoreWeave Forge link?** [`resume` continues the original run](/training/checkpoints/#resume-from-wb-or-drive) and uploads full checkpoints by default. Add [`wandb=False`](/api/trainingsession/#init-wandb) to download the checkpoint and continue locally. [`weights`](/api/train/#weights) starts a separate experiment.
 
-For [recovery](/training/checkpoints/#recover-after-a-failure), replace `weights=base` with [`resume=result.resumable_checkpoint`](/api/trainingresult/#resumable_checkpoint) and set the total epoch count in `tuning`. You can also use `resume=base` if the bundle includes the full checkpoint. A best-only bundle lacks the optimizer state. Keep the original data, resolution and learning rate schedule and choose a new output directory.
+For [recovery](/training/checkpoints/#recover-after-a-failure), remove `weights=base` from `session.train()`, pass [`resume=result.resumable_checkpoint`](/api/trainingresult/#resumable_checkpoint) to `TrainingSession` and set the total epoch count in `tuning`. You can also use `resume=base` if the bundle includes the full checkpoint. A best-only bundle lacks the optimizer state. Keep the original data, resolution and learning rate schedule and choose a new output directory.
 
 For an older RF-DETR checkpoint, use [`weights`](/api/train/#weights) if you want to change the schedule or the saved optimizer state is incompatible. The loader reads the classification loss weight from older checkpoints automatically.
 

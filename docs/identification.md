@@ -192,7 +192,7 @@ augmentations = [
 ]
 
 with df.TrainingSession(wandb=df.WandbConfig(project='wolf-id')) as session:
-    result = id.train(
+    result = session.train(
         data,
         backbone='resnet18',
         augmentations=augmentations,
@@ -207,7 +207,6 @@ with df.TrainingSession(wandb=df.WandbConfig(project='wolf-id')) as session:
                 'loss': 'subcenter_arcface',
             },
         ),
-        session=session,
     )
 
     report = result.evaluate(split='test')
@@ -368,7 +367,7 @@ result = id.train(new_data, weights=base, config=df.TrainingConfig(epochs=20))
 model = df.Model(result.bundle.path)  # local checkpoint, bundle or W&B reference
 ```
 
-`weights=` restores the encoder/projection and creates a new identity head and optimizer. The roster may change. Architecture and preprocessing are inferred; incompatible overrides fail. `resume=` restores full Lightning state and verifies identities, data fingerprint, sampling, batch size, seed, transforms and architecture. Changing the validation subset or augmentation RNG policy requires a new run. Checkpoints created before the independent augmentation RNG fix can still be loaded for inference or `weights=` initialization, but cannot strictly resume under the corrected policy. Preserve the previous best checkpoint alongside a standalone resume checkpoint, or use a full-state bundle. Native checkpoints remain local; `wandb_contents='full'` enables remote resume.
+`weights=` restores the encoder/projection and creates a new identity head and optimizer. The roster may change. Architecture and preprocessing are inferred; incompatible overrides fail. `TrainingSession(resume=source)` restores full Lightning state and verifies identities, data fingerprint, sampling, batch size, seed, transforms and architecture. Changing the validation subset or augmentation RNG policy requires a new run. Checkpoints created before the independent augmentation RNG fix can still be loaded for inference or `weights=` initialization, but cannot strictly resume under the corrected policy. Preserve the previous best checkpoint alongside a standalone resume checkpoint, or use a full-state bundle. Native checkpoints remain local; `wandb_contents='full'` enables remote resume.
 
 With W&B enabled, ID defaults to `CheckpointConfig(wandb_upload='best', keep_wandb_versions=1, wandb_contents='best')`. The first best and every validation improvement upload immediately. A replacement must be confirmed before the previous managed version is pruned; protected artifacts are retained. Session completion republishes the selected best with reports and grids before finishing an owned run. Failed publication preserves local recovery files and reports incomplete finalization. Use a `TrainingSession` block when evaluation/calibration should be included in the final publication.
 
@@ -483,7 +482,7 @@ protocol = id.Protocol(
     gallery_selection="medoids",
     gallery_candidates=256,  # Maximum decoded candidates PER identity.
 )
-result = id.train(protocol, config=config, session=session)
+result = session.train(protocol, config=config)
 report = result.evaluate(split="val")  # Uses the protocol's enrollment policy.
 gallery = result.model.enroll(protocol)
 
@@ -549,7 +548,7 @@ protocol = id.Protocol(
 
 # id.Protocol.open_set(...) is an equivalent convenience constructor.
 with df.TrainingSession(wandb=df.WandbConfig(project='wolf-id')) as session:
-    result = id.train(protocol, session=session)
+    result = session.train(protocol)
     rejection = result.calibrate(target_fpir=0.01)
     report = result.evaluate(split='test', rejection=rejection)
 ```

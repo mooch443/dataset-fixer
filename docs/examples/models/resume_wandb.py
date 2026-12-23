@@ -3,8 +3,8 @@ import dataset_fixer as df
 
 def continue_run(source, config):
     dataset = df.Dataset.open("dataset")
-    with df.TrainingSession() as session:
-        return df.train(dataset, resume=source, config=config, session=session)
+    with df.TrainingSession(resume=source) as session:
+        return session.train(dataset, config=config)
 
 
 source = "https://forge.coreweave.com/wandb/team/project/runs/run123"

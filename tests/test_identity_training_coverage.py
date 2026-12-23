@@ -9,7 +9,7 @@ import pytest
 torch = pytest.importorskip('torch')
 pytest.importorskip('lightning')
 
-from dataset_fixer import id, TrainingConfig, WandbConfig
+from dataset_fixer import TrainingSession, id, TrainingConfig, WandbConfig
 from dataset_fixer.id.data import SampleIndex, as_dataset, index_of
 from dataset_fixer.id.training import _IdentityDataModule, _IdentityModule
 from test_identity import identity_data, tiny_model, pytestmark
@@ -74,8 +74,9 @@ def test_completed_batch_coverage_logs_and_survives_lightning_resume(identity_da
     assert any('dataset_coverage/chart' in entry for entry in logged)
     assert first.auxiliary_files['monitoring/coverage.csv'].is_file()
     options = {**config.backend_options, 'trainer': dict(enable_progress_bar=False, enable_model_summary=False)}
-    resumed = id.train(data, resume=first.resumable_checkpoint, augmentations=[], wandb=False,
-        config=replace(config, epochs=2, output_dir=tmp_path/'resumed', backend_options=options))
+    with TrainingSession(resume=first.resumable_checkpoint) as session:
+        resumed = session.train(data, type="id", augmentations=[], wandb=False,
+            config=replace(config, epochs=2, output_dir=tmp_path/'resumed', backend_options=options))
     assert resumed.metrics['dataset_coverage/percent'] == 5 * sum(map(len, completed.values()))
     val_counts = next(row for row in resumed.metadata['dataset_coverage'] if row['split'] == 'val')
     assert val_counts['percent'] == (40. if validation_sampling == 'fixed' else 80.)

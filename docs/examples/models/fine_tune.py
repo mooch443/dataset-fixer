@@ -11,11 +11,10 @@ if "pretrain_weights" in tuning.backend_options.get("model", {}):
     tuning = replace(tuning, backend_options=options)
 
 with df.TrainingSession() as session:
-    tuned = df.train(
+    tuned = session.train(
         result.dataset,
         weights=base,
         config=tuning,
-        session=session,
     )
 
 print("Base model", base)

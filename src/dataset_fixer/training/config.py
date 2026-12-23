@@ -53,6 +53,12 @@ class TrainingConfig(Printable):
     augmentation_samples: int = 12
 
     def __post_init__(self):
+        if not isinstance(self.backend_options, Mapping):
+            options = self.backend_options
+            hint = ""
+            if isinstance(options, tuple) and len(options) == 1 and isinstance(options[0], Mapping):
+                hint = " Remove the trailing comma after the dictionary in the options assignment."
+            raise TypeError(f"backend_options must be a mapping, got {type(options).__name__}.{hint}")
         if isinstance(self.augmentation_samples, bool) or not isinstance(self.augmentation_samples, int) or self.augmentation_samples < 0:
             raise ValueError("augmentation_samples must be a non-negative integer")
         for name in ("resolution", "epochs", "batch_size"):

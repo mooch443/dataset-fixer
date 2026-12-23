@@ -449,12 +449,12 @@ class Reference:
                 kind = "Field" if attributes else "Parameter"
                 self.tooltip(entry, anchor, f"{kind} · {key}", parameter(arg, hint, default), text)
                 description = self.prose(text, entry.key)
-                if (key, name) in {("train", "weights"), ("Dataset.visualize", "weights")}:
+                if (key, name) in {("train", "weights"), ("TrainingSession.train", "weights"), ("Dataset.visualize", "weights")}:
                     description += (' Use `weights="local.pt"`, `weights="animals-model.zip"`, `weights="gdrive:models/local.pt"` or '
                                     '`weights="wandb:team/project/run123"`. See [model sources](/inference/models/#model-sources).')
-                if key == "train" and name == "weights":
+                if key in {"train", "TrainingSession.train"} and name == "weights":
                     description += " [Fine-tune an existing model](/training/train/#fine-tune-an-existing-model)."
-                if key == "train" and name == "resume":
+                if key == "TrainingSession" and name == "resume":
                     description += (" [Compare weights and resume](/training/train/#weights-or-resume) or "
                                     "[resume from W&B, Forge or Drive](/training/checkpoints/#resume-from-wb-or-drive).")
                 if (key, name) in {("Model", "source"), ("Model.load_many", "models")}:
