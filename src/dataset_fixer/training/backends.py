@@ -63,6 +63,14 @@ def weights_checkpoint(source, family, destination):
     import torch
     if destination.is_file():
         return destination
+    if family == ModelTypes.NNUNET and source.suffix == ".safetensors":
+        from nnunetv2.utilities.checkpoints import load_checkpoint_file, save_checkpoint_file, without_training_state
+        saved = load_checkpoint_file(str(source), map_location="cpu")
+        if saved.get("optimizer_state") is None and saved.get("grad_scaler_state") is None:
+            return source
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        save_checkpoint_file(without_training_state(saved), str(destination))
+        return destination
     saved = torch.load(source, map_location="cpu", weights_only=False)
     training_keys = {
         ModelTypes.YOLO: ("optimizer", "scaler"),
@@ -408,6 +416,7 @@ def train_rfdetr(result, prepared, augmentations):
 
 def train_nnunet(result, prepared, augmentations, *, preview=None):
     import torch
+    from ..nnunet_engine import checkpoint_path, load_checkpoint
     from nnunetv2.training.nnUNetTrainer.nnUNetTrainer import nnUNetTrainer
     config, selection = result.config, result.selection
     options = native_options(config, {"epochs": "num_epochs", "batch_size": "batch_size"})
@@ -479,7 +488,8 @@ def train_nnunet(result, prepared, augmentations, *, preview=None):
             if self.local_rank == 0:
                 root = Path(self.output_folder)
                 metrics = {"val/dice_ema": float(self._best_ema)}
-                result._capture(self, Checkpoints(_existing(root / "checkpoint_best.pth"), _existing(root / "checkpoint_latest.pth"), epoch,
+                result._capture(self, Checkpoints(_existing(checkpoint_path(root / "checkpoint_best.pth")),
+                                                _existing(checkpoint_path(root / "checkpoint_latest.pth")), epoch,
                                                 "val/dice_ema", float(self._best_ema)), metrics)
                 result._emit("epoch_end", trainer=self, epoch=epoch, metrics=metrics)
             for function in native_callbacks.get("on_epoch_end", ()):
@@ -522,7 +532,7 @@ def train_nnunet(result, prepared, augmentations, *, preview=None):
             trainer.load_checkpoint(str(selection.resume))
         elif selection.weights:
             trainer.initialize()
-            state = torch.load(selection.weights, map_location="cpu", weights_only=False)
+            state = load_checkpoint(selection.weights)
             raw = getattr(trainer.network, "_orig_mod", trainer.network)
             raw.load_state_dict(state["network_weights"], strict=True)
         trainer.run_training()

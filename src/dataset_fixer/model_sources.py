@@ -393,7 +393,8 @@ def _resolve_bundle(path: Path, *, name: str | None, progress: bool) -> Resolved
                 "checkpoint_final.pth",
             )
         )
-        checkpoint_files = [model_root / f"fold_{fold}" / checkpoint for fold in folds]
+        from .nnunet_engine import checkpoint_path as resolve_fold_checkpoint
+        checkpoint_files = [resolve_fold_checkpoint(model_root / f"fold_{fold}" / checkpoint) for fold in folds]
         missing = [value for value in checkpoint_files if not value.is_file()]
         if missing:
             raise DatasetValidationError(
@@ -1083,7 +1084,7 @@ def resolve_model_source(
             options["source_created_at"] = created_at
         options.update(_wandb_option(run, source_key))
         return replace(resolved, source=source_key, options=options)
-    if path.suffix.lower() in {".pth", ".ckpt"} and path.parent.name.startswith("fold_") and (path.parent.parent / "plans.json").is_file():
+    if path.suffix.lower() in {".pth", ".ckpt", ".safetensors"} and path.parent.name.startswith("fold_") and (path.parent.parent / "plans.json").is_file():
         resolved = resolve_model_source(path.parent, name=resolved_name, progress=progress)
         return replace(resolved, options={**resolved.options, "checkpoint": path.name},
                        manifest={**resolved.manifest, **source_metadata}, source=source_key)

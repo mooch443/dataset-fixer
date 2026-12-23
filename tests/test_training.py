@@ -1091,7 +1091,9 @@ def test_native_nnunet_one_epoch(tmp_path, monkeypatch, run):
         epochs=1, resolution=64, batch_size=1, workers=0, device="cpu",
         backend_options={"num_iterations_per_epoch": 1, "num_val_iterations_per_epoch": 1}))
     assert result.best_weights.is_file() and result.resumable_checkpoint.is_file()
-    saved = torch.load(result.resumable_checkpoint, weights_only=False)
+    from dataset_fixer.nnunet_engine import load_checkpoint
+    saved = load_checkpoint(result.resumable_checkpoint)
+    assert select(data, resume=result.bundle.path).resume.name == result.resumable_checkpoint.name
     assert saved["optimizer_state"] and saved["trainer_name"] == "nnUNetTrainer"
     assert result.model.kind == "nnunet"
     assert json.loads((result.output_dir / "native/plans.json").read_text())["configurations"]["2d"]["batch_size"] == 1

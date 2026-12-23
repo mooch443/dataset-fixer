@@ -35,6 +35,23 @@ import numpy as np
 from .errors import DatasetValidationError, ValidationIssue
 
 
+def checkpoint_path(path: Path) -> Path:
+    """Resolve the same nnU-Net checkpoint stem in either native format."""
+    if path.suffix not in {".pth", ".safetensors"} or path.is_file():
+        return path
+    other = path.with_suffix(".safetensors" if path.suffix == ".pth" else ".pth")
+    return other if other.is_file() else path
+
+
+def load_checkpoint(path: Path) -> dict:
+    """Use the nnU-Net codec for metadata and nested optimizer tensors."""
+    if path.suffix == ".safetensors":
+        from nnunetv2.utilities.checkpoints import load_checkpoint_file
+        return load_checkpoint_file(str(path), map_location="cpu")
+    import torch
+    return torch.load(path, map_location="cpu", weights_only=False)
+
+
 ACCELERATOR_BATCH_CEILING = 16
 CPU_BATCH_CEILING = 4
 

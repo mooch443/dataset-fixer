@@ -797,7 +797,8 @@ class Model:
         folds: nnU-Net folds selected for prediction; None uses source metadata
             or fold 0 when unspecified.
         checkpoint: nnU-Net checkpoint filename within each fold; None uses
-            source metadata or checkpoint_final.pth when unspecified.
+            source metadata or checkpoint_final.pth when unspecified. The same
+            checkpoint name with a .safetensors extension is also recognized.
         native_tile_size: Source tile size used to create training samples.
         upscale_factor: Input adapter scale used during training. ``None``
             preserves unknown standalone-checkpoint geometry.
@@ -1110,8 +1111,9 @@ class Model:
                     expected="plans.json",
                 )
             )
+        from .nnunet_engine import checkpoint_path
         checkpoint_files = tuple(
-            self._path / f"fold_{fold}" / checkpoint for fold in selected_folds
+            checkpoint_path(self._path / f"fold_{fold}" / checkpoint) for fold in selected_folds
         )
         missing = [str(path) for path in checkpoint_files if not path.is_file()]
         if missing:
@@ -1125,6 +1127,8 @@ class Model:
             )
         self._folds = selected_folds
         self._checkpoint_files = checkpoint_files
+        if len({file.name for file in checkpoint_files}) == 1:
+            self._checkpoint = checkpoint_files[0].name
         self._checkpoint_sha256 = _combined_sha256(
             checkpoint_files,
             relative_to=self._path,

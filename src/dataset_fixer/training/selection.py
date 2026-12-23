@@ -103,6 +103,7 @@ def select(dataset, *, type=None, version=None, s=None, model_type=None, weights
         path = resolved.path
         if family == ModelTypes.NNUNET:
             import json
+            from ..nnunet_engine import checkpoint_path, load_checkpoint
             plans = json.loads((path / "plans.json").read_text())
             model_meta.setdefault("planner", plans.get("experiment_planner_used", "nnUNetPlannerResEncM"))
             meta["model"] = model_meta
@@ -110,8 +111,8 @@ def select(dataset, *, type=None, version=None, s=None, model_type=None, weights
             checkpoint = resolved.options.get("checkpoint", "checkpoint_best.pth")
             if resume is not None and "checkpoint" not in resolved.options:
                 checkpoint = next((name for name in ("checkpoint_latest.pth", "checkpoint_final.pth")
-                                   if (path / f"fold_{fold}" / name).is_file()), checkpoint)
-            path = path / f"fold_{fold}" / checkpoint
+                                   if checkpoint_path(path / f"fold_{fold}" / name).is_file()), checkpoint)
+            path = checkpoint_path(path / f"fold_{fold}" / checkpoint)
             if not path.is_file():
                 raise FileNotFoundError(f"No selected checkpoint: {path}")
             meta["model_folder"] = str(resolved.path)
@@ -124,7 +125,8 @@ def select(dataset, *, type=None, version=None, s=None, model_type=None, weights
             _validate_checkpoint(path, meta, progress=False)
         if resume is not None:
             import torch
-            saved = torch.load(path, map_location="cpu", weights_only=False)
+            saved = (load_checkpoint(path) if family == ModelTypes.NNUNET
+                     else torch.load(path, map_location="cpu", weights_only=False))
             optimizer = saved.get("optimizer_states") if family == ModelTypes.RFDETR else saved.get("optimizer_state") if family == ModelTypes.NNUNET else saved.get("optimizer")
             if not optimizer:
                 raise ValueError("This checkpoint has no optimizer state; use weights= for a new run")
