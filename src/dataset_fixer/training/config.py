@@ -45,6 +45,9 @@ class TrainingConfig(Printable):
             relative to its directory, a root containing images/ and labels/,
             or a mapping of images and labels directories. Use an empty label
             file or an explicit null label for a verified background image.
+            RF-DETR CPU detection also accepts records with image, null label
+            and xyxy (target pixels). Add source_wh and crop_xyxy together
+            to blend a crop onto a random annotated training image at source scale.
         extra_repeats: Copies of each extra per training epoch, default one.
         augmentation_samples: Paired startup preview count; zero disables automatic grids.
     """

@@ -33,7 +33,11 @@ def prepare_data(result):
         from .extras import training_view
         if selection.family not in {ModelTypes.RFDETR, ModelTypes.YOLO}:
             raise ValueError("extra_samples requires YOLO or RF-DETR detection")
-        dataset = training_view(dataset, config.extra_samples, config.extra_repeats)
+        dataset, negatives, extra_names = training_view(dataset, config.extra_samples, config.extra_repeats)
+        if negatives:
+            if selection.family != ModelTypes.RFDETR or config.backend_options.get("augmentation_backend", "cpu") != "cpu":
+                raise ValueError("Tracked hard negatives require RF-DETR detection with CPU augmentations")
+            result._hard_negatives = (negatives, extra_names)
     if selection.family == ModelTypes.ID:
         return None  # Identity samples already have lazy source references.
     kind = Kind.YOLO_SEM if selection.task == "semantic_segment" else Kind.YOLO
@@ -299,7 +303,7 @@ def rfdetr_configs(selection, config, prepared, augmentations):
     return variant, mc, options
 
 
-def rfdetr_data_module(model_config, train_config):
+def rfdetr_data_module(model_config, train_config, hard_negatives=None):
     """Adapt RF-DETR's private COCO evaluation input without changing source data."""
     from copy import copy
     from rfdetr import RFDETRDataModule
@@ -322,6 +326,12 @@ def rfdetr_data_module(model_config, train_config):
                 ]}
                 corrected.createIndex()
                 native.coco = corrected
+
+            native = getattr(self, "_dataset_train", None)
+            if native is not None and hard_negatives:
+                from .composite import HardNegativeTransform
+                if not isinstance(native._transforms, HardNegativeTransform):
+                    native._transforms = HardNegativeTransform(native, *hard_negatives)
 
     return NativeData(model_config, train_config)
 
@@ -363,7 +373,7 @@ def train_rfdetr(result, prepared, augmentations):
             load_pretrain_weights(module.model, mc)
         finally:
             handle.remove()
-    data = rfdetr_data_module(mc, tc)
+    data = rfdetr_data_module(mc, tc, getattr(result, "_hard_negatives", None))
     trainer = build_trainer(tc, mc, **trainer_options)
     if trainer_factory is not None:
         required_callbacks = list(trainer.callbacks)

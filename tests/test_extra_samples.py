@@ -68,3 +68,76 @@ def test_reject_accidental_negatives(prepare, tmp_path, detect_dataset):
         prepare([(image, None)])
     with pytest.raises(ValueError):
         prepare([], 0)
+
+
+def test_native_hard_negatives(detect_dataset, tmp_path, monkeypatch):
+    from rfdetr.config import RFDETRSmallConfig, TrainConfig
+    from dataset_fixer.training.backends import rfdetr_data_module
+    from dataset_fixer.training.composite import HardNegativeTransform
+
+    monkeypatch.setattr("dataset_fixer.convert.cache_root", lambda: tmp_path / "cache")
+    ds = df.Dataset.open(detect_dataset, progress=False)
+    Image.new("RGB", (40, 30), "red").save(tmp_path / "patch.png")
+    records = [dict(image="patch.png", label=None, xyxy=[8, 6, 32, 24])]
+    Image.new("RGB", (40, 30), "green").save(tmp_path / "crop.png")
+    records.append(dict(records[0], image="crop.png", source_wh=[160, 120], crop_xyxy=[10, 5, 50, 35]))
+    path = tmp_path / "samples.json"
+    path.write_text(json.dumps(records))
+    result = SimpleNamespace(selection=SimpleNamespace(family=df.ModelTypes.RFDETR, task="detect"),
+                             config=df.TrainingConfig(extra_samples=path, extra_repeats=3),
+                             dataset=ds, auxiliary_files={})
+    prepared = prepare_data(result)
+    mc = RFDETRSmallConfig(resolution=96, num_classes=2)
+    tc = TrainConfig(dataset_dir=str(prepared.location), dataset_file="yolo", num_workers=0,
+                     batch_size=2, multi_scale=False, scale_jitter=False, aug_config={"HorizontalFlip": {"p": 1.0}})
+    data = rfdetr_data_module(mc, tc, result._hard_negatives)
+    data.setup("fit")
+    data.setup("fit")
+    train = data._dataset_train
+    wrapper = train._transforms
+    assert isinstance(wrapper, HardNegativeTransform)
+    assert len(wrapper.negatives) == 6 and len(wrapper.backgrounds) == 4
+    assert not isinstance(data._dataset_val._transforms, HardNegativeTransform)
+    assert len(data._dataset_val) == 2
+    for key, spec in wrapper.negatives.items():
+        pixels, target = train[train.ids.index(key)]
+        assert pixels.shape == (3, 96, 96)
+        assert target["image_id"].item() == key
+        assert (target["labels"] >= 0).all()
+        assert bool(len(target["labels"])) == bool(spec.source_wh)
+        assert all(len(target[name]) == len(target["labels"]) for name in ("boxes", "area", "iscrowd"))
+    original = wrapper.transform
+    attempts = []
+    def discard_once(image, target):
+        attempts.append(1)
+        if len(attempts) == 1:
+            target["labels"] = target["labels"][:-1]
+            return image, target
+        return original(image, target)
+    wrapper.transform = discard_once
+    _, target = train[train.ids.index(key)]
+    assert len(attempts) == 2 and (target["labels"] >= 0).all()
+
+
+def test_branch_scale_and_overlap():
+    from dataset_fixer.training.composite import _paste
+
+    base = Image.new("RGB", (320, 240), "blue")
+    patch = Image.new("RGB", (50, 30), "red")
+    assert _paste(base, (0, 0, 20, 10), patch, (160, 120), [[0, 0, 320, 240]]) is None
+    image, (x, y, r, b) = _paste(base, (10, 5, 30, 15), patch, (160, 120), [[0, 0, 80, 240]])
+    assert x >= 80 and (r-x, b-y) == (40, 20)
+    assert image.getpixel((int(x+10), int(y+10)))[0] > 200
+    assert image.crop((0, 0, 80, 240)).tobytes() == base.crop((0, 0, 80, 240)).tobytes()
+
+
+def test_hard_negative_metadata_checks(prepare, tmp_path):
+    image = tmp_path / "branch.png"
+    Image.new("RGB", (40, 30), "red").save(image)
+    row = dict(image=image, label=None, xyxy=[1, 2, 20, 24])
+    for change in (dict(xyxy=[1, 2, 41, 5]), dict(source_wh=[160, 120]),
+                   dict(source_wh=[160, 120], crop_xyxy=[1, 2, 43, 32])):
+        with pytest.raises(ValueError):
+            prepare([{**row, **change}])
+    with pytest.raises(ValueError, match="RF-DETR"):
+        prepare([row], family=df.ModelTypes.YOLO)
