@@ -127,3 +127,12 @@ Do the labels still line up after rotation? [`Dataset.visualize()`](/api/dataset
     Look at the animals near the frame edges. Rotation can move a head or tail out of view. If that happens too often, narrow the angle range in `"rotate"` to `(-15, 15)` and run the preview again.
   </TabItem>
 </Tabs>
+
+## Supplemental detection samples
+
+For RF-DETR or YOLO detection, set [extra_samples](/api/trainingconfig/#extra_samples) on the same training configuration passed to `train` or `session.train`. The source dataset and all evaluation splits stay unchanged. The prepared training split contains each extra once by default, with normal shuffling and training augmentations. [extra_repeats](/api/trainingconfig/#extra_repeats) sets the number of copies per extra, including the first. Native samplers and dropped batches can affect exposure.
+
+- Pass a list such as `[("reef.jpg", "reef.txt"), ("branch.jpg", None)]`, or save the same list as JSON using `null` for a verified background. Paths in JSON are relative to the file. A list of objects with explicit `image` and `label` keys also works.
+- Pass a folder containing `images/` and `labels/`, or use `{"images": "photos", "labels": "boxes"}` for separate directories. Mirror image subfolders and use a matching .txt file per image.
+- Use normalized YOLO detection rows with the main dataset's class IDs. An empty file explicitly marks a background frame. A missing file raises an error. Never omit labels for real objects.
+- Local paths and mounted `gdrive:` paths work. Exact copies of held-out images are rejected. Keep related video sequences separate yourself because byte comparisons cannot detect neighboring frames.

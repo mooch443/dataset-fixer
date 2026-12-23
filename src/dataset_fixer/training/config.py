@@ -40,6 +40,12 @@ class TrainingConfig(Printable):
         seed: Reproducibility seed.
         output_dir: New run directory; defaults to a unique local cache folder.
         backend_options: Native options, callbacks, and custom trainer settings.
+        extra_samples: Optional training-only detection pairs for YOLO or RF-DETR.
+            Supply a list of (image, YOLO label) paths, a JSON file with pairs
+            relative to its directory, a root containing images/ and labels/,
+            or a mapping of images and labels directories. Use an empty label
+            file or an explicit null label for a verified background image.
+        extra_repeats: Copies of each extra per training epoch, default one.
         augmentation_samples: Paired startup preview count; zero disables automatic grids.
     """
     resolution: int | None = None
@@ -51,8 +57,14 @@ class TrainingConfig(Printable):
     output_dir: str | Path | None = None
     backend_options: Mapping[str, Any] = field(default_factory=dict)
     augmentation_samples: int = 12
+    extra_samples: str | Path | list | tuple | Mapping[str, str | Path] | None = field(default=None, repr=False)
+    extra_repeats: int = 1
 
     def __post_init__(self):
+        if type(self.extra_repeats) is not int or self.extra_repeats < 1:
+            raise ValueError("extra_repeats must be a positive integer")
+        if self.extra_samples is None and self.extra_repeats != 1:
+            raise ValueError("extra_repeats requires extra_samples")
         if not isinstance(self.backend_options, Mapping):
             options = self.backend_options
             hint = ""

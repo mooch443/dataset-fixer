@@ -28,6 +28,12 @@ def native_options(config, aliases):
 
 def prepare_data(result):
     selection, config = result.selection, result.config
+    dataset = result.dataset
+    if config.extra_samples is not None:
+        from .extras import training_view
+        if selection.family not in {ModelTypes.RFDETR, ModelTypes.YOLO}:
+            raise ValueError("extra_samples requires YOLO or RF-DETR detection")
+        dataset = training_view(dataset, config.extra_samples, config.extra_repeats)
     if selection.family == ModelTypes.ID:
         return None  # Identity samples already have lazy source references.
     kind = Kind.YOLO_SEM if selection.task == "semantic_segment" else Kind.YOLO
@@ -42,7 +48,6 @@ def prepare_data(result):
         # nnU-Net resolution is a preprocessing geometry, distinct from its native patch size.
         if config.resolution:
             options["input_size"] = config.resolution
-    dataset = result.dataset
     if kind in {Kind.NNUNET, Kind.YOLO_SEM} and dataset.format != "semantic_masks":
         dataset = dataset.export(destination=result.output_dir / "semantic-data", format="semantic_masks", visualize=False)
         result.dataset = dataset

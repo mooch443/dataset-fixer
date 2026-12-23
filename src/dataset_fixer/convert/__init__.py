@@ -320,6 +320,14 @@ def _identity(dataset: Any, kind: Kind, settings: Mapping[str, Any], *, progress
     )
     digest = hashlib.sha256()
     digest.update(source_digest.encode("ascii"))
+    if kind in {Kind.YOLO, Kind.RFDETR} and dataset.task.value == "detect":
+        # The file digest deduplicates paths and omits the label files. Include
+        # logical entries, their split assignment and the actual detector boxes.
+        digest.update(json.dumps(dataset.classes, sort_keys=True).encode())
+        for sample in dataset._samples:
+            entry = (sample.split, sample.relative_path.as_posix(),
+                     [(box.class_id, box.bbox) for box in sample.annotations])
+            digest.update(json.dumps(entry, separators=(",", ":")).encode())
     digest.update(
         json.dumps(
             {"kind": kind.value, **to_jsonable(dict(settings))},
