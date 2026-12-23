@@ -173,3 +173,24 @@ def test_paired_grid_renders_each_full_extent():
     item = VisualizationItem(Path("source.png"), "paired", panels, np.zeros((96, 96), bool))
     visualize_records([item], options=VisualizationOptions(show=False), prepare=lambda row: row)
     assert bounds_seen == [(0, 0, 160, 120), (0, 0, 96, 96)]
+
+
+@pytest.mark.parametrize("ratios", [(16/9, 16/9), (1, 1, 16/9), (3/4, 1)])
+def test_preview_grid_fits_each_panel_without_dark_bars(tmp_path, ratios):
+    from dataset_fixer.static_rendering import save_chart
+    from dataset_fixer.visualization import VisualizationItem, VisualizationOptions, VisualizationPanel, visualize_records
+
+    colors = [(200, 30, 30), (30, 200, 30), (30, 30, 200)]
+    panels = tuple(VisualizationPanel(str(i), np.array(Image.new("RGB", (round(r * 180), 180), colors[i])))
+                   for i, r in enumerate(ratios))
+    item = VisualizationItem(Path("preview.png"), "preview", panels, np.zeros((180, 180), bool))
+    chart = visualize_records([item], options=VisualizationOptions(show=False), prepare=lambda x: x, fit_aspect=True)
+    path = tmp_path / "grid.png"
+    save_chart(chart, path, scale_factor=1)
+    pixels = np.array(Image.open(path).convert("RGB"))
+    assert not np.any(np.all(pixels == (17, 19, 24), axis=-1))
+    height = 288 * len(ratios) / sum(ratios)
+    for color, ratio in zip(colors, ratios):
+        y, x = np.where(np.all(pixels == color, axis=-1))
+        assert np.ptp(y) + 1 == pytest.approx(height, abs=1)
+        assert np.ptp(x) + 1 == pytest.approx(height * ratio, abs=1)

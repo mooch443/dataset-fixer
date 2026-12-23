@@ -130,7 +130,7 @@ def visualize_augmentations(dataset, *, augmentations, weights, type, version, s
             items.append(VisualizationItem(source.image_path, augmented.label,
                 (replace(original.panels[0], title="Original"), replace(augmented.panels[0], title="Augmented")),
                 augmented.foreground))
-        chart = visualize_records(items, options=replace(options, samples=None), prepare=lambda item: item,
+        chart = visualize_records(items, fit_aspect=True, options=replace(options, samples=None), prepare=lambda item: item,
                                   title=f"{selection.name} — native augmentation pipeline")
         return finish_visualization(chart, options)
 
@@ -198,7 +198,7 @@ def _hard_preview(result, augmentations, options):
         kind = "Composite" if spec.source_wh else "Full frame"
         return VisualizationItem(Path(spec.name), f"{spec.name}  ·  {kind}", panels, np.zeros((384, 384), bool))
 
-    chart = visualize_records(specs[:options.samples], options=replace(options, samples=None, columns=2),
+    chart = visualize_records(specs[:options.samples], fit_aspect=True, options=replace(options, samples=None, columns=2),
                               prepare=render, title="Hard negatives — green target (background) · blue training labels")
     finish_visualization(chart, options)
 

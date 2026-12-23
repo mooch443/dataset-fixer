@@ -180,6 +180,7 @@ def visualize_records(
     options: VisualizationOptions,
     prepare: Callable[[_VisualRecord], VisualizationItem],
     title: str | Callable[[int], str] | None = None,
+    fit_aspect: bool = False,
 ) -> Any:
     selected = select_visualization_records(records, options)
     items = [prepare(record) for record in selected]
@@ -205,10 +206,22 @@ def visualize_records(
     import altair as alt
 
     viewport = max(144, round(options.panel_size * 96))
-    maximum = max(18, viewport // 7)
+    sizes = {}
     heading_specs: dict[int, tuple[Any | None, int]] = {}
-    for item in items:
-        for panel in item.panels:
+    for item, bounds in prepared:
+        # Share the row width between close-ups and full frames at a common height.
+        ratios = [1.0] * panel_count
+        if fit_aspect:
+            if options.zoom:
+                x0, y0, x1, y1 = bounds
+                ratios = [(x1 - x0) / (y1 - y0)] * panel_count
+            else:
+                ratios = [p.image.shape[1] / p.image.shape[0] for p in item.panels]
+        row_height = viewport * panel_count / sum(ratios)
+        for panel, ratio in zip(item.panels, ratios):
+            panel_width = max(1, round(row_height * ratio))
+            sizes[id(panel)] = (panel_width, max(1, round(row_height)))
+            maximum = max(8, panel_width // 7)
             if panel.heading is not None:
                 heading_specs[id(panel)] = (
                     panel.heading,
@@ -223,7 +236,7 @@ def visualize_records(
             heading_specs[id(panel)] = (
                 text_region(
                     lines,
-                    width=viewport,
+                    width=panel_width,
                     font_size=12,
                     font_weight="bold",
                 )
@@ -247,6 +260,7 @@ def visualize_records(
         panel_charts: list[Any] = []
         for panel in item.panels:
             # A paired original and augmentation can have different dimensions.
+            panel_width, panel_height = sizes[id(panel)]
             height, width = panel.image.shape[:2]
             panel_bounds = bounds if options.zoom else (0, 0, width, height)
             x0, y0, x1, y1 = panel_bounds
@@ -254,7 +268,7 @@ def visualize_records(
             if panel.render is not None:
                 scale = min(viewport / image.shape[1], viewport / image.shape[0])
                 size = (max(1, round(image.shape[1] * scale)), max(1, round(image.shape[0] * scale)))
-                image = np.asarray(panel.render(panel_bounds, size))
+                image = np.asarray(panel.render(panel_bounds, (panel_width, panel_height) if fit_aspect else size))
             mask_crop = (
                 None
                 if panel.mask is None
@@ -269,15 +283,17 @@ def visualize_records(
                     outline_width=options.outline_width,
                     alpha=options.outline_alpha,
                 )
+            if fit_aspect and image.shape[:2] != (panel_height, panel_width):
+                image = Image.fromarray(image).resize((panel_width, panel_height), Image.Resampling.LANCZOS)
             panel_card = card(
                 image,
-                width=viewport,
-                height=viewport,
+                width=panel_width,
+                height=panel_height,
                 heading=(),
                 footer=format_label(
                     panel.footer or "",
                     mode=options.label_mode,
-                    maximum=maximum,
+                    maximum=max(8, panel_width // 7),
                     maximum_lines=max(2, len((panel.footer or "").splitlines())),
                 ),
             )
@@ -286,7 +302,7 @@ def visualize_records(
             padding = shared_heading_height - heading_height
             if padding:
                 heading_regions.append(
-                    text_region(("",), width=viewport, height_per_line=padding)
+                    text_region(("",), width=panel_width, height_per_line=padding)
                 )
             if heading is not None:
                 heading_regions.append(heading)
