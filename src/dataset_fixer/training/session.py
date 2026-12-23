@@ -232,6 +232,14 @@ class TrainingResult(Printable):
                 aliases = {}
                 if self.selection.family == ModelTypes.RFDETR:
                     aliases = _rfdetr_wandb_aliases(current, self.selection.task)
+                    # Colab displays Lightning bars as widgets outside W&B console capture.
+                    if not final and checkpoints.epoch is not None:
+                        total = getattr(trainer, "max_epochs", None) or self.config.epochs
+                        epoch = str(checkpoints.epoch + 1) + (f"/{total}" if total else "")
+                        values = {**aliases, **{k: v for k, v in current.items() if k in ("train/loss", "val/loss")}}
+                        scores = "  ".join(f"{key.removeprefix('metrics/')}={value:.4g}"
+                                           for key, value in values.items() if isinstance(value, (float, int)))
+                        print(f"RF-DETR epoch {epoch} complete  {scores}".rstrip(), flush=True)
                 run.log({"epoch": checkpoints.epoch, **aliases, **current})
         self.auxiliary_files.update(checkpoints.files)
         self._emit("checkpoint_saved", trainer=trainer, epoch=checkpoints.epoch, checkpoints=self.checkpoints, metrics=self.metrics)

@@ -1676,6 +1676,7 @@ def test_model_owns_explicit_comparison_and_sahi_settings(tmp_path: Path) -> Non
 
 
 def test_model_collection_compare_atomic_result(
+    capsys: pytest.CaptureFixture[str],
     detect_dataset: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     dataset = Dataset.open(detect_dataset, task="detect", progress=False)
@@ -1716,9 +1717,14 @@ def test_model_collection_compare_atomic_result(
     result = models.compare(
         dataset,
         split="val",
-        progress=False,
+        progress=True,
         destination=destination,
     )
+    output = capsys.readouterr()
+    for stage in ("Matching predictions", "Computing average precision", "Rendering comparison figures", "Rendering examples"):
+        assert stage in output.err
+    assert "Computing comparison statistics" in output.out
+    assert "Saving comparison report" in output.out
     assert isinstance(result, ComparisonResult)
     assert isinstance(result.ranking, pd.DataFrame)
     assert isinstance(result.ranking.index, pd.RangeIndex)
@@ -1747,6 +1753,9 @@ def test_model_collection_compare_atomic_result(
     assert fake_inference.calls == 1
     assert json.loads(old_manifest_path.read_text())["schema"] == 13
     assert regenerated.cache_statistics["prediction_hits"] == 1
+    quiet = capsys.readouterr()
+    assert "Rendering comparison figures" not in quiet.err
+    assert "Saving comparison report" not in quiet.out
 
     # Rebuild stale labels even when the schema matches, without rerunning inference.
     stale = json.loads(old_manifest_path.read_text())

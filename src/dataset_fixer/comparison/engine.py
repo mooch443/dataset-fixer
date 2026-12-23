@@ -282,6 +282,8 @@ def _compare_models(
             )
             cache_audit[spec.name] = model_outputs[spec.name]["cache"]
 
+        if progress:
+            print("Computing comparison statistics", flush=True)
         primary_metric = "map100_10" if cohort.task == "polo" else "map50_95"
         ranking: list[dict[str, Any]] = []
         full_grid: list[dict[str, Any]] = []
@@ -416,13 +418,15 @@ def _compare_models(
             temporary, cohort=cohort, ranking=ranking, grid=full_grid, per_class=per_class,
             paired=paired, per_image=per_image, pr_data=pr_data, cache_audit=cache_audit,
             leakage_audit=leakage,
-            metadata=figure_metadata,
+            metadata=figure_metadata, progress=progress,
         )
         render_qualitative(
             temporary, cohort, best_predictions, best_confidences,
             ranking,
-            seed=seed,
+            seed=seed, progress=progress,
         )
+        if progress:
+            print("Combining plots and analyzing object sizes", flush=True)
         reports_dir = temporary / "reports"
         combine_report_plots((temporary / "figures",), reports_dir / "plots.png")
         combine_report_plots((temporary / "qualitative",), reports_dir / "comparison.png")
@@ -482,8 +486,11 @@ def _compare_models(
                 best_predictions,
                 best_confidences,
                 ranking,
+                progress=progress,
             )
 
+        if progress:
+            print("Saving comparison report", flush=True)
         cache_verified = bool(cache_root) and all(bool(value.get("verified")) for value in cache_audit.values())
         cache_statistics = {
             "models": cache_audit,
@@ -840,6 +847,8 @@ def _evaluate_model(
     if cached_evaluation is not None:
         selected_post = float(cached_evaluation["best_postprocess"])
         evaluation_predictions, cache_info, timing = get_predictions(cohort, (selected_post,))
+        if progress:
+            print(f"Reusing cached metrics for {spec.name}", flush=True)
         cache_info["evaluation"] = "hit"
         return {
             "backend": backend,
@@ -858,7 +867,7 @@ def _evaluate_model(
     selected_post = postprocess
     selected_confidence = confidence
     evaluated = evaluate_configuration(
-        cohort, evaluation_predictions[selected_post], selected_confidence
+        cohort, evaluation_predictions[selected_post], selected_confidence, progress=progress
     )
     selected = {
         "confidence": selected_confidence,

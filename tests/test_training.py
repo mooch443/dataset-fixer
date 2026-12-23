@@ -161,7 +161,7 @@ def checkpoints(tmp_path, epoch=0):
 
 
 @pytest.mark.parametrize("task", ["detect", "segment", "pose"])
-def test_rfdetr_wandb_uses_yolo_validation_names(pose, tmp_path, run, task):
+def test_rfdetr_wandb_uses_yolo_validation_names(pose, tmp_path, run, task, capsys):
     _, result = job(pose, tmp_path, run, checkpointing=df.CheckpointConfig(every_n_epochs=5))
     result.selection = replace(result.selection, task=task)
     history = []
@@ -182,6 +182,9 @@ def test_rfdetr_wandb_uses_yolo_validation_names(pose, tmp_path, run, task):
     result._capture(None, df.Checkpoints(epoch=0), metrics)
     result._capture(None, df.Checkpoints(epoch=1), {"train/loss": .1})
 
+    output = capsys.readouterr().out
+    assert "RF-DETR epoch 1/2 complete" in output and "mAP50-95(B)=0.5" in output
+    assert "RF-DETR epoch 2/2 complete  train/loss=0.1" in output
     assert history == [{"epoch": 0, **metrics, **aliases}, {"epoch": 1, "train/loss": .1}]
     assert result.metrics == {**metrics, "train/loss": .1}
 

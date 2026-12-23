@@ -25,6 +25,8 @@ def evaluate_configuration(
     cohort: Cohort,
     predictions: dict[str, list[Prediction]],
     confidence: float,
+    *,
+    progress: bool = False,
 ) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     class_totals: dict[int, dict[str, float]] = defaultdict(lambda: defaultdict(float))
@@ -33,7 +35,7 @@ def evaluate_configuration(
     count_agreements: list[float] = []
     distances: list[float] = []
     raw_distances: list[float] = []
-    for record in cohort.records:
+    for record in tqdm(cohort.records, desc="Matching predictions", unit="image", disable=not progress):
         pred = [value for value in predictions[record.image_id] if value.score >= confidence]
         gt = list(record.annotations)
         match = optimal_match(gt, pred, cohort.task, cohort.metadata)
@@ -82,7 +84,7 @@ def evaluate_configuration(
     fp = sum(row["fp"] for row in rows)
     fn = sum(row["fn"] for row in rows)
     cluster = _cluster_macro(rows)
-    ap = compute_ap_metrics(cohort, predictions)
+    ap = compute_ap_metrics(cohort, predictions, progress=progress)
     summary: dict[str, Any] = {
         **_prf(tp, fp, fn),
         "tp": tp,
@@ -518,7 +520,9 @@ def optimal_match(
     }
 
 
-def compute_ap_metrics(cohort: Cohort, predictions: dict[str, list[Prediction]]) -> dict[str, Any]:
+def compute_ap_metrics(
+    cohort: Cohort, predictions: dict[str, list[Prediction]], *, progress: bool = False
+) -> dict[str, Any]:
     thresholds = [round(value, 2) for value in np.arange(0.5, 0.951, 0.05)]
     if cohort.task == "polo":
         thresholds = [round(value, 1) for value in np.arange(1.0, 0.09, -0.1)]
@@ -526,7 +530,7 @@ def compute_ap_metrics(cohort: Cohort, predictions: dict[str, list[Prediction]])
     pr_primary: dict[int, dict[str, list[float]]] = {}
     all_aps: list[float] = []
     primary_aps: list[float] = []
-    for class_id in sorted(cohort.classes):
+    for class_id in tqdm(sorted(cohort.classes), desc="Computing average precision", unit="class", disable=not progress):
         gt_by_image = {
             record.image_id: [a for a in record.annotations if int(a["class_id"]) == class_id]
             for record in cohort.records

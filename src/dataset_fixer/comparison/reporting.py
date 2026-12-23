@@ -15,6 +15,7 @@ from typing import Any, Iterable
 import altair as alt
 import numpy as np
 import pandas as pd
+from tqdm import tqdm
 from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageFont
 
 from ..models import DatasetMetadata, Sample
@@ -94,24 +95,29 @@ def render_figures(
     cache_audit: dict[str, Any],
     leakage_audit: dict[str, Any],
     metadata: dict[str, Any],
+    progress: bool = False,
 ) -> list[str]:
     metadata = {**metadata, "_model_presentations": ranking}
     paths: list[str] = []
     model_order = [row["model"] for row in ranking]
-    paths += _ranking_figure(root, ranking, metadata)
-    paths += _pr_figure(root, pr_data, model_order, metadata)
-    paths += _f1_figure(root, grid, model_order, metadata)
-    paths += _class_heatmap(root, per_class, model_order, metadata)
-    paths += _paired_figure(root, paired, metadata)
-    paths += _grid_heatmap(root, grid, model_order, metadata)
-    paths += _calibration_figure(root, grid, model_order, metadata)
-    paths += _error_figure(root, ranking, metadata)
-    paths += _pareto_figure(root, ranking, metadata)
-    paths += _cohort_figure(root, cohort, metadata)
-    paths += _leakage_figure(root, leakage_audit, model_order, metadata)
-    paths += _cache_figure(root, cache_audit, model_order, metadata)
+    figures = [
+        (_ranking_figure, ranking),
+        (_pr_figure, pr_data, model_order),
+        (_f1_figure, grid, model_order),
+        (_class_heatmap, per_class, model_order),
+        (_paired_figure, paired),
+        (_grid_heatmap, grid, model_order),
+        (_calibration_figure, grid, model_order),
+        (_error_figure, ranking),
+        (_pareto_figure, ranking),
+        (_cohort_figure, cohort),
+        (_leakage_figure, leakage_audit, model_order),
+        (_cache_figure, cache_audit, model_order),
+    ]
     if cohort.task == "polo":
-        paths += _count_figures(root, per_image, model_order, metadata)
+        figures.append((_count_figures, per_image, model_order))
+    for render, *args in tqdm(figures, desc="Rendering comparison figures", unit="figure", disable=not progress):
+        paths += render(root, *args, metadata)
     return paths
 
 
@@ -122,6 +128,7 @@ def render_qualitative(
     confidences: dict[str, float],
     ranking: list[dict[str, Any]],
     *,
+    progress: bool = False,
     n: int = 6,
     seed: int = 42,
 ) -> list[str]:
@@ -139,7 +146,8 @@ def render_qualitative(
     output_dir.mkdir(parents=True, exist_ok=True)
     result: list[str] = []
     selection_rows = []
-    for index, record in enumerate(chosen, start=1):
+    examples = tqdm(chosen, desc="Rendering examples", unit="image", disable=not progress)
+    for index, record in enumerate(examples, start=1):
         with Image.open(record.image_path) as opened:
             image = opened.convert("RGB")
         panels = [
@@ -193,12 +201,14 @@ def render_prediction_grids(
     predictions: dict[str, dict[str, list[Prediction]]],
     confidences: dict[str, float],
     ranking: list[dict[str, Any]],
+    *,
+    progress: bool = False,
 ) -> list[str]:
     """Render one annotated grid per image, with at most two models per row."""
 
     output_root = root / "predictions"
     rendered: list[str] = []
-    for record in cohort.records:
+    for record in tqdm(cohort.records, desc="Rendering prediction grids", unit="image", disable=not progress):
         columns = min(2, len(ranking))
         with Image.open(record.image_path) as opened:
             image = opened.convert("RGB")
