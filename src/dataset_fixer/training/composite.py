@@ -19,6 +19,11 @@ class Negative:
     source_wh: tuple | None
     name: str = ""
 
+    def validate_labels(self, annotations, width, height):
+        bounds = _bounds(self.box, width, height, 1.5)
+        if self.source_wh and not _contains(bounds, (a.bbox for a in annotations)):
+            raise ValueError(f"{self.name}: object outside the largest composite patch. Use a labeled full frame.")
+
     @classmethod
     def parse(cls, row, width, height):
         def coords(key, size, kind):
@@ -30,8 +35,8 @@ class Negative:
 
         box = coords("xyxy", 4, (int, float))
         x, y, r, b = box
-        if row["label"] is not None or not (0 <= x < r <= width and 0 <= y < b <= height):
-            raise ValueError("Hard negatives require a null label and an in-image xyxy target")
+        if not (0 <= x < r <= width and 0 <= y < b <= height):
+            raise ValueError("Hard negatives require an in-image xyxy target")
         if "crop_xyxy" not in row:
             return cls(box, None, Path(row["image"]).name)
         w, h = coords("source_wh", 2, (int,))
@@ -41,7 +46,21 @@ class Negative:
         return cls(box, (w, h), Path(row["image"]).name)
 
 
-def _paste(image, box, patch, source_wh, boxes):
+def _bounds(box, width, height, margin):
+    x, y, r, b = box
+    pad = max(r - x, b - y) * margin
+    return (max(0, int(x - pad)), max(0, int(y - pad)),
+            min(width, math.ceil(r + pad)), min(height, math.ceil(b + pad)))
+
+
+def _contains(bounds, animals):
+    left, top, right, bottom = bounds
+    # Allow subpixel roundoff from normalized YOLO coordinates.
+    return all(left - 1e-3 <= x and top - 1e-3 <= y and r <= right + 1e-3 and b <= bottom + 1e-3
+               for x, y, r, b in animals)
+
+
+def _paste(image, box, patch, source_wh, boxes, animals=()):
     """Match local appearance without covering labels or shrinking the target."""
     import numpy as np
     from PIL import Image
@@ -50,9 +69,9 @@ def _paste(image, box, patch, source_wh, boxes):
     sx, sy = w / source_wh[0], h / source_wh[1]
     x, y, r, b = box
     for margin in (1.5, 0.5):
-        pad = max(r - x, b - y) * margin
-        left, top = max(0, int(x - pad)), max(0, int(y - pad))
-        right, bottom = min(patch.width, math.ceil(r + pad)), min(patch.height, math.ceil(b + pad))
+        left, top, right, bottom = bounds = _bounds(box, *patch.size, margin)
+        if not _contains(bounds, animals):
+            continue
         pw = max(1, round((right - left) * sx))
         ph = max(1, round((bottom - top) * sy))
         tile = patch.crop((left, top, right, bottom)).resize((pw, ph), Image.Resampling.BILINEAR)
@@ -90,10 +109,19 @@ def _paste(image, box, patch, source_wh, boxes):
             return np.maximum(0, np.maximum((lo - pos) / max(lo, 1), (pos - hi) / max(n - hi, 1)))
 
         radius = np.hypot(distance(ph, y1, y2)[:, None], distance(pw, x1, x2))
+        # Keep labeled objects opaque and feather their edges into the host.
+        mapped = []
+        for start_x, start_y, end_x, end_y in animals:
+            x0 = max(0, (start_x - left) * ax)
+            y0 = max(0, (start_y - top) * ay)
+            x3 = min(pw, (end_x - left) * ax)
+            y3 = min(ph, (end_y - top) * ay)
+            mapped.append([u + x0, v + y0, u + x3, v + y3])
+            radius = np.minimum(radius, np.hypot(distance(ph, y0, y3)[:, None], distance(pw, x0, x3)))
         alpha = (1 + np.cos(np.pi * np.minimum(radius, 1))) * 127.5
         result = image.copy()
         result.paste(tile, (u, v), Image.fromarray(alpha.astype("uint8")))
-        return result, [u + x1, v + y1, u + x2, v + y2]
+        return result, [u + x1, v + y1, u + x2, v + y2], mapped
     return None
 
 
@@ -127,10 +155,19 @@ class HardNegativeTransform:
         if spec.source_wh:
             for index in random.sample(self.backgrounds, min(12, len(self.backgrounds))):
                 base, labels = self.raw[index]
-                placed = _paste(base, box, image, spec.source_wh, labels["boxes"].tolist())
+                placed = _paste(base, box, image, spec.source_wh, labels["boxes"].tolist(),
+                                target["boxes"].tolist())
                 if placed:
-                    image, box = placed
-                    target = dict(labels, image_id=target["image_id"])
+                    image, box, mapped = placed
+                    combined = dict(labels, image_id=target["image_id"])
+                    if mapped:
+                        extra = labels["boxes"].new_tensor(mapped)
+                        combined["boxes"] = torch.cat((labels["boxes"], extra))
+                        area = (extra[:, 2:] - extra[:, :2]).prod(dim=1)
+                        combined["area"] = torch.cat((labels["area"], area))
+                        for key in ("labels", "iscrowd"):
+                            combined[key] = torch.cat((labels[key], target[key]))
+                    target = combined
                     break
             else:
                 raise ValueError("No unobstructed placement for hard negative on training images")

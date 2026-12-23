@@ -70,7 +70,8 @@ def test_reject_accidental_negatives(prepare, tmp_path, detect_dataset):
         prepare([], 0)
 
 
-def test_native_hard_negatives(detect_dataset, tmp_path, monkeypatch):
+@pytest.mark.parametrize("labeled", [False, True])
+def test_native_hard_negatives(detect_dataset, tmp_path, monkeypatch, labeled):
     from rfdetr.config import RFDETRSmallConfig, TrainConfig
     from dataset_fixer.training.backends import rfdetr_data_module
     from dataset_fixer.training.composite import HardNegativeTransform
@@ -81,6 +82,10 @@ def test_native_hard_negatives(detect_dataset, tmp_path, monkeypatch):
     records = [dict(image="patch.png", label=None, xyxy=[8, 6, 32, 24])]
     Image.new("RGB", (40, 30), "green").save(tmp_path / "crop.png")
     records.append(dict(records[0], image="crop.png", source_wh=[160, 120], crop_xyxy=[10, 5, 50, 35]))
+    if labeled:
+        (tmp_path / "animals.txt").write_text("1 0.1 0.1 0.1 0.1\n")
+        for record in records:
+            record["label"] = "animals.txt"
     path = tmp_path / "samples.json"
     path.write_text(json.dumps(records))
     result = SimpleNamespace(selection=SimpleNamespace(family=df.ModelTypes.RFDETR, task="detect"),
@@ -104,7 +109,11 @@ def test_native_hard_negatives(detect_dataset, tmp_path, monkeypatch):
         assert pixels.shape == (3, 96, 96)
         assert target["image_id"].item() == key
         assert (target["labels"] >= 0).all()
-        assert bool(len(target["labels"])) == bool(spec.source_wh)
+        if labeled:
+            assert 1 in target["labels"].tolist()
+            assert len(target["labels"]) >= 1 + bool(spec.source_wh)
+        else:
+            assert bool(len(target["labels"])) == bool(spec.source_wh)
         assert all(len(target[name]) == len(target["labels"]) for name in ("boxes", "area", "iscrowd"))
     original = wrapper.transform
     attempts = []
@@ -125,7 +134,7 @@ def test_branch_scale_and_overlap():
     base = Image.new("RGB", (320, 240), "blue")
     patch = Image.new("RGB", (50, 30), "red")
     assert _paste(base, (0, 0, 20, 10), patch, (160, 120), [[0, 0, 320, 240]]) is None
-    image, (x, y, r, b) = _paste(base, (10, 5, 30, 15), patch, (160, 120), [[0, 0, 80, 240]])
+    image, (x, y, r, b), _ = _paste(base, (10, 5, 30, 15), patch, (160, 120), [[0, 0, 80, 240]])
     assert x >= 80 and (r-x, b-y) == (40, 20)
     assert image.getpixel((int(x+10), int(y+10)))[0] > 200
     assert image.crop((0, 0, 80, 240)).tobytes() == base.crop((0, 0, 80, 240)).tobytes()
@@ -158,6 +167,9 @@ def test_startup_previews_with_repeated_hard_samples(mode, detect_dataset, tmp_p
               dict(image=crop, label=None, xyxy=[8, 6, 32, 24], source_wh=[160, 120], crop_xyxy=[10, 5, 50, 35])]
     cfg = df.TrainingConfig(extra_samples=extras, extra_repeats=3, augmentation_samples=3,
                             resolution=288, workers=0, backend_options={"resize_mode": mode, "multi_scale": False, "scale_jitter": False})
+    label = tmp_path / "animal.txt"
+    label.write_text("1 0.1 0.1 0.1 0.1\n")
+    extras[1]["label"] = label
     logged = {}
     result = SimpleNamespace(selection=select(ds, type=df.ModelTypes.RFDETR, config=cfg), dataset=ds,
                              config=cfg, auxiliary_files={}, output_dir=tmp_path, wandb_run=SimpleNamespace(log=logged.update))
@@ -169,3 +181,23 @@ def test_startup_previews_with_repeated_hard_samples(mode, detect_dataset, tmp_p
             grid.verify()
     assert result.prepared is prepared and prepared.split_statistics["train"]["images"] == 10
     assert len(result._hard_negatives[0]) == 6 and len(ds._samples) == 6
+
+
+def test_labeled_composite_geometry_and_validation(prepare, tmp_path):
+    from dataset_fixer.training.composite import _paste
+
+    base = Image.new("RGB", (320, 240), "blue")
+    patch = Image.new("RGB", (80, 60), "red")
+    # Animal near the feathered edge must remain opaque and properly scaled.
+    result, box, animals = _paste(base, (30, 20, 40, 30), patch, (160, 120), [], [[16, 8, 24, 16]])
+    x, y = box[:2]
+    assert animals == [[x-28, y-24, x-12, y-8]]
+    assert result.getpixel((int(x-27), int(y-23)))[0] > 200
+    outside = [[0, 0, 10, 10]]
+    assert _paste(base, (30, 20, 40, 30), patch, (160, 120), [], outside) is None
+    image, label = tmp_path / "patch.png", tmp_path / "patch.txt"
+    patch.save(image)
+    label.write_text("0 .05 .05 .05 .05")
+    with pytest.raises(ValueError, match="outside the largest composite patch"):
+        prepare([dict(image=image, label=label, xyxy=[30, 20, 40, 30],
+                      source_wh=[160, 120], crop_xyxy=[0, 0, 80, 60])])

@@ -84,6 +84,8 @@ def training_view(dataset, source, repeats):
                      for line in rows if line.strip()]
         except ValueError as exc:
             raise ValueError(f"Invalid extra label {label}: {exc}") from exc
+        if metadata:
+            negatives[len(extras)].validate_labels(boxes, width, height)
         extras.append(Sample(image, Path(image.name), "train", width, height, boxes, source_sha256=digest))
     if not extras:
         raise ValueError("extra_samples contains no images")
