@@ -43,7 +43,8 @@ def test_train_val_preview(tmp_path, mode, height, aug):
 
 
 @pytest.mark.parametrize("mode,height", [("letterbox", 288), ("rectangular", 192)])
-def test_predict_boxes(tmp_path, mode, height, monkeypatch):
+@pytest.mark.parametrize("device", ["cpu", "mps", "cuda", "cuda:1"])
+def test_predict_boxes(tmp_path, mode, height, device, monkeypatch):
     import rfdetr
     path = tmp_path / "image.png"
     Image.new("RGB", (320, 180)).save(path)
@@ -52,7 +53,16 @@ def test_predict_boxes(tmp_path, mode, height, monkeypatch):
                     args=dict(resize_mode=mode)), checkpoint)
     model = df.Model(checkpoint, kind="rfdetr", task="detect")
 
+    # Exercise the actual autocast context on CPU runners without allocating CUDA tensors.
+    cuda = device.startswith("cuda")
+    amp = cuda and mode == "rectangular"
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda)
+
     def predict(image, shape, **kwargs):
+        assert torch.is_inference_mode_enabled()
+        assert torch.is_autocast_enabled("cuda") is amp
+        if amp:
+            assert torch.get_autocast_dtype("cuda") == torch.float16
         assert image.size == (288, height) and shape == (height, 288)
         top = (height - 162) // 2
         return SimpleNamespace(xyxy=np.array([[0, 0, 2, 2], [9, top + 9, 279, top + 153]]),
@@ -62,8 +72,12 @@ def test_predict_boxes(tmp_path, mode, height, monkeypatch):
         predict=predict, inference=lambda **opts: SimpleNamespace(predict=predict)))
     item = ModelInput("id", path, 320, 180, "image.png")
     for _ in range(2):
-        output, _, _ = predict_inputs(model, [item], resolution=None, confidence=.2, device="cpu",
-                                      progress=False, backend="native")
+        output, _, settings = predict_inputs(model, [item], resolution=None, confidence=.2, device=device,
+                                              progress=False, backend="native")
+        assert not torch.is_autocast_enabled("cuda")
+        assert settings["autocast"] is amp
+        assert settings["inference_dtype"] == ("float16" if cuda else "float32")
+        assert settings["optimized_for_inference"] is (mode == "letterbox")
         assert len(output["id"]) == 1
         assert output["id"][0].class_id == 1
         assert output["id"][0].bbox == pytest.approx((10, 10, 310, 170))

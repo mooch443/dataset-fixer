@@ -6,6 +6,7 @@
 """Thin RF-DETR checkpoint and prediction adapters; shared records/rendering stay upstream."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -132,12 +133,13 @@ def predict_inputs(model, inputs, *, resolution, confidence, device, progress, b
         if resize:
             model._runtime[key + ("resize",)] = resize
     optimized = not resize or resize.mode != "rectangular"
-    if not optimized:
-        dtype = torch.float32
+    use_amp = not optimized and dtype == torch.float16
     task = model.task or checkpoint_metadata(model.path)["task"]
     output = {}
     for item in tqdm(inputs, desc="RF-DETR predictions", disable=not progress):
-        with torch.inference_mode():
+        # Keep the dynamic predictor's parameters in FP32. Autocast only its CUDA forward path.
+        amp = torch.autocast("cuda", dtype=dtype) if use_amp else nullcontext()
+        with torch.inference_mode(), amp:
             if resize:
                 result, boxes = resize.predict(native, item.image_path, confidence)
             else:
@@ -162,4 +164,5 @@ def predict_inputs(model, inputs, *, resolution, confidence, device, progress, b
                                       metadata={"backend": "rfdetr", "score_domain": "nonnegative" if task == "pose" else "probability"}))
         output[item.image_id] = objects
     return output, task, {"resolved_batch_size": 1, "backend": "rfdetr", "device": device,
-                          "optimized_for_inference": optimized, "inference_dtype": str(dtype).removeprefix("torch.")}
+                          "optimized_for_inference": optimized, "autocast": use_amp,
+                          "inference_dtype": str(dtype).removeprefix("torch.")}

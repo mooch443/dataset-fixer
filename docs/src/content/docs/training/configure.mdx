@@ -49,7 +49,7 @@ Each [training script](/training/train/#fit-the-model) includes its own copy of 
 
     Both opt-in modes use CPU transforms, disable native multiscale and scale jitter, and reject conflicting settings. The model can still train on a GPU. Custom transforms can still change proportions, so use `keep_ratio=True` for uniform affine scaling. Previews and validation use the same resizing as training.
 
-    Use `weights=` and specify the desired mode when changing geometry. Full-state `resume=` restores the saved mode. Dataset-fixer reads the mode from the checkpoint during prediction and maps boxes back to source coordinates. Rectangular prediction uses the dynamic PyTorch model because optimized RF-DETR predictors require a fixed shape. External inference clients must reproduce the preprocessing and box mapping themselves.
+    Use `weights=` and specify the desired mode when changing geometry. Full-state `resume=` restores the saved mode. Dataset-fixer reads the mode from the checkpoint during prediction and maps boxes back to source coordinates. Rectangular prediction uses the dynamic PyTorch model because optimized RF-DETR predictors require a fixed shape. On CUDA, rectangular prediction automatically uses FP16 autocast for eligible operations while keeping model weights in FP32. CPU and MPS prediction stay in FP32. External inference clients must reproduce the preprocessing and box mapping themselves.
 
     For a longer run, add `"lr_scheduler": "cosine"` and `"lr_scheduler_kwargs": {"min_factor": 0.05}` to the training example's [options](/api/trainingconfig/#backend_options). This lowers the learning rate toward 5% of its starting value. The same settings work with RF-DETR 1.8.3 and 1.13.2.
 

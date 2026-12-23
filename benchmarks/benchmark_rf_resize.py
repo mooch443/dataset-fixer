@@ -18,7 +18,7 @@ import rfdetr
 import torch
 
 
-@torch.inference_mode()
+@torch.no_grad()
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--edge", type=int, default=512)
@@ -51,6 +51,7 @@ def main():
     ]
     if cuda:
         cases.append(("square fixed fp16", source.inference(compile=False, dtype=torch.float16), square))
+        cases.append(("rectangular autocast fp16", source, rectangle))
     times = {key: [] for key, _, _ in cases}
     for i in range(-args.warmup, args.runs):
         # Rotate order to spread thermal drift across all cases.
@@ -59,7 +60,8 @@ def main():
             if cuda:
                 torch.cuda.synchronize()
             start = time.perf_counter()
-            predictor.predict(image, shape=image.size[::-1], threshold=.25, include_source_image=False)
+            with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16, enabled=key == "rectangular autocast fp16"):
+                predictor.predict(image, shape=image.size[::-1], threshold=.25, include_source_image=False)
             if cuda:
                 torch.cuda.synchronize()
             if i >= 0:
@@ -70,7 +72,7 @@ def main():
     def latency(index):
         return np.median(times[cases[index][0]])
     print(f"Fixed-shape speedup at equal precision: {latency(0) / latency(1):.3f}x")
-    print(f"Rectangular speedup vs fixed framework default: {latency(3 if cuda else 1) / latency(2):.3f}x")
+    print(f"Rectangular speedup vs fixed framework default: {latency(3 if cuda else 1) / latency(4 if cuda else 2):.3f}x")
 
 
 if __name__ == "__main__":
