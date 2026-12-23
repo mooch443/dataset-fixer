@@ -1340,6 +1340,7 @@ def test_auto_resume_wandb_session_publishes_full_checkpoint(pose, tmp_path, run
     monkeypatch.setattr(wandb, "run", None)
     monkeypatch.setattr(wandb, "init", lambda **options: calls.append(options) or run)
     base = select(pose, type=df.ModelTypes.RFDETR)
+    checkpoints(tmp_path)  # The startup preview reads the selected recovery file before fit.
     selected = replace(base, resume=tmp_path / "last.ckpt", provenance={"source": "wandb:team/project/test"})
     backups = df.CheckpointConfig(backup_dir=tmp_path / "backups", keep_wandb_versions=None)
     config = df.TrainingConfig(output_dir=tmp_path / "continued", resolution=96, epochs=3)

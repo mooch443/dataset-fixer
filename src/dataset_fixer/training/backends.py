@@ -238,6 +238,12 @@ def rfdetr_configs(selection, config, prepared, augmentations):
         if selection.weights or selection.resume:
             options.setdefault("cls_loss_coef", metadata["training_config"].get("cls_loss_coef", legacy_coef))
     options = _rf_options(options, fields)
+    saved_mode = metadata["training_config"].get("resize_mode", "native") if selection.resume else "native"
+    mode = options.pop("resize_mode", saved_mode)
+    if mode not in ("native", "letterbox", "rectangular"):
+        raise ValueError("RF-DETR resize_mode must be native, letterbox or rectangular")
+    if mode != saved_mode and selection.resume:
+        raise ValueError("Change resize_mode with weights= instead of resume=")
     unknown = set(options) - set(fields) - {"model", "native_callbacks", "trainer", "trainer_options"}
     if unknown:
         raise ValueError(f"Unknown RF-DETR training options: {sorted(unknown)}")
@@ -249,6 +255,16 @@ def rfdetr_configs(selection, config, prepared, augmentations):
                          if key in fields
                          and key not in {"dataset_dir", "output_dir", "dataset_file", "wandb", "resume"}}
         options = {**saved_options, **options}
+    if mode != "native":
+        if selection.task != "detect" or "scale_jitter" not in fields or "do_random_resize_via_padding" in fields:
+            raise ValueError("Aspect-preserving resize_mode requires RF-DETR 1.13.2 detection")
+        if options.get("multi_scale") is False:
+            options["multi_scale"] = "off"
+        for key, value in dict(multi_scale="off", square_resize_div_64=False, scale_jitter=False,
+                               augmentation_backend="cpu").items():
+            if options.setdefault(key, value) != value:
+                raise ValueError(f"resize_mode={mode!r} requires {key}={value!r}")
+        options["resize_mode"] = mode
     model_options = options.pop("model", {})
     if config.resolution is not None and model_options.get("resolution", config.resolution) != config.resolution:
         raise ValueError("Conflicting resolution and backend_options['model']['resolution']")
@@ -300,7 +316,16 @@ def rfdetr_configs(selection, config, prepared, augmentations):
     if (selection.weights or selection.resume) and metadata["model_config"].get("num_classes") != model_values["num_classes"]:
         raise ValueError("RF-DETR checkpoint class count differs from the dataset; implicit head replacement is disabled")
     mc = variant._model_config_class(**model_values)
+    if mode != "native" and getattr(mc, "num_channels", 3) != 3:
+        raise ValueError("Aspect-preserving resize_mode requires RGB images")
     return variant, mc, options
+
+
+def rfdetr_train_config(variant, **values):
+    if "resize_mode" in values:
+        from .rf_resize import AspectTrainConfig
+        return AspectTrainConfig(**values)
+    return variant._train_config_class(**values)
 
 
 def rfdetr_data_module(model_config, train_config, hard_negatives=None):
@@ -313,6 +338,9 @@ def rfdetr_data_module(model_config, train_config, hard_negatives=None):
             super().setup(stage)
             for name in ("_dataset_train", "_dataset_val", "_dataset_test"):
                 native = getattr(self, name, None)
+                if native is not None and hasattr(train_config, "resize_mode"):
+                    from .rf_resize import configure_dataset
+                    configure_dataset(native, model_config, train_config)
                 coco = getattr(native, "coco", None)
                 if coco is None or 0 not in coco.anns:
                     continue
@@ -353,7 +381,7 @@ def train_rfdetr(result, prepared, augmentations):
             raise ValueError(f"{forbidden} is managed by dataset-fixer")
     options.setdefault("tensorboard", False)
     options.setdefault("run_test", False)
-    tc = variant._train_config_class(dataset_dir=str(prepared.location), dataset_file="yolo", output_dir=str(result.output_dir / "native"),
+    tc = rfdetr_train_config(variant, dataset_dir=str(prepared.location), dataset_file="yolo", output_dir=str(result.output_dir / "native"),
                                      wandb=False, **options)
     result._announce(mc.resolution)
     result.metadata.update(model_name=variant.__name__, model_config=mc.model_dump(mode="json"), resolution=mc.resolution,

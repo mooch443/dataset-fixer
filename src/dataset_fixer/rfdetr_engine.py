@@ -106,29 +106,48 @@ def predict_inputs(model, inputs, *, resolution, confidence, device, progress, b
     from .comparison.types import Prediction
     key = ("rfdetr", resolution, device)
     native = model._runtime.get(key)
+    resize = model._runtime.get(key + ("resize",))
     if native is None:
         metadata = checkpoint_metadata(model.path)
         overrides = resolution_overrides(metadata["model_config"], resolution)
         overrides["device"] = device
         native = rfdetr.from_checkpoint(str(model.path), **overrides)
-        with torch.inference_mode():
-            if hasattr(native, "inference"):
-                # The new predictor owns its weight snapshot. Cache only that snapshot.
-                native = native.inference(compile=False, dtype=dtype)
-            else:
-                # 1.8.3 needs this config to decode optimized pose outputs as keypoints.
-                native.model.model_config = native.model_config
-                native.optimize_for_inference(compile=False, dtype=dtype)
+        mode = metadata["training_config"].get("resize_mode", "native")
+        if mode != "native":
+            from .training.rf_resize import AspectResize
+            cfg = metadata["model_config"]
+            resize = AspectResize(
+                mode, resolution or cfg["resolution"], cfg["patch_size"] * cfg["num_windows"])
+        # Even uncompiled optimized snapshots fix both dimensions. Only the
+        # source predictor accepts a different rectangular shape on every call.
+        if mode != "rectangular":
+            with torch.inference_mode():
+                if hasattr(native, "inference"):
+                    native = native.inference(compile=False, dtype=dtype)
+                else:
+                    # 1.8.3 needs this config to decode optimized pose outputs as keypoints.
+                    native.model.model_config = native.model_config
+                    native.optimize_for_inference(compile=False, dtype=dtype)
         model._runtime[key] = native
+        if resize:
+            model._runtime[key + ("resize",)] = resize
+    optimized = not resize or resize.mode != "rectangular"
+    if not optimized:
+        dtype = torch.float32
     task = model.task or checkpoint_metadata(model.path)["task"]
     output = {}
     for item in tqdm(inputs, desc="RF-DETR predictions", disable=not progress):
         with torch.inference_mode():
-            result = native.predict(str(item.image_path), threshold=confidence, include_source_image=False)
+            if resize:
+                result, boxes = resize.predict(native, item.image_path, confidence)
+            else:
+                result = native.predict(str(item.image_path), threshold=confidence, include_source_image=False)
+                boxes = result.data["xyxy"] if task == "pose" else result.xyxy
         objects = []
-        boxes = result.data["xyxy"] if task == "pose" else result.xyxy
         scores = result.detection_confidence if task == "pose" else result.confidence
         for i, box in enumerate(boxes):
+            if resize and (box[2] <= box[0] or box[3] <= box[1]):
+                continue
             points = None
             polygons = None
             if task == "pose":
@@ -143,4 +162,4 @@ def predict_inputs(model, inputs, *, resolution, confidence, device, progress, b
                                       metadata={"backend": "rfdetr", "score_domain": "nonnegative" if task == "pose" else "probability"}))
         output[item.image_id] = objects
     return output, task, {"resolved_batch_size": 1, "backend": "rfdetr", "device": device,
-                          "optimized_for_inference": True, "inference_dtype": str(dtype).removeprefix("torch.")}
+                          "optimized_for_inference": optimized, "inference_dtype": str(dtype).removeprefix("torch.")}

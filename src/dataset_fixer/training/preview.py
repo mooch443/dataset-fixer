@@ -136,13 +136,17 @@ def visualize_augmentations(dataset, *, augmentations, weights, type, version, s
 
 
 def _rf_preview_dataset(result, prepared, augmentations):
-    from .backends import rfdetr_configs
+    from .backends import rfdetr_configs, rfdetr_train_config
     from rfdetr.datasets.yolo import build_roboflow_from_yolo
     variant, mc, native_options = rfdetr_configs(result.selection, result.config, prepared, augmentations)
     for name in ("native_callbacks", "trainer", "trainer_options"):
         native_options.pop(name, None)
-    tc = variant._train_config_class(dataset_dir=str(prepared.location), dataset_file="yolo", **native_options)
-    return build_roboflow_from_yolo("train", SimpleNamespace(**{**mc.model_dump(), **tc.model_dump()}), mc.resolution)
+    tc = rfdetr_train_config(variant, dataset_dir=str(prepared.location), dataset_file="yolo", **native_options)
+    dataset = build_roboflow_from_yolo("train", SimpleNamespace(**{**mc.model_dump(), **tc.model_dump()}), mc.resolution)
+    if hasattr(tc, "resize_mode"):
+        from .rf_resize import configure_dataset
+        configure_dataset(dataset, mc, tc)
+    return dataset
 
 
 def _rf_pixels(image):

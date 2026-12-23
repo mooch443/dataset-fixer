@@ -143,7 +143,8 @@ def test_hard_negative_metadata_checks(prepare, tmp_path):
         prepare([row], family=df.ModelTypes.YOLO)
 
 
-def test_startup_previews_with_repeated_hard_samples(detect_dataset, tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", ["native", "letterbox", "rectangular"])
+def test_startup_previews_with_repeated_hard_samples(mode, detect_dataset, tmp_path, monkeypatch):
     import albumentations as A
     from dataset_fixer.training.preview import publish_augmentation_preview
     from dataset_fixer.training.selection import select
@@ -156,7 +157,7 @@ def test_startup_previews_with_repeated_hard_samples(detect_dataset, tmp_path, m
     extras = [dict(image=frame, label=None, xyxy=[8, 6, 32, 24]),
               dict(image=crop, label=None, xyxy=[8, 6, 32, 24], source_wh=[160, 120], crop_xyxy=[10, 5, 50, 35])]
     cfg = df.TrainingConfig(extra_samples=extras, extra_repeats=3, augmentation_samples=3,
-                            resolution=288, workers=0, backend_options={"multi_scale": False, "scale_jitter": False})
+                            resolution=288, workers=0, backend_options={"resize_mode": mode, "multi_scale": False, "scale_jitter": False})
     logged = {}
     result = SimpleNamespace(selection=select(ds, type=df.ModelTypes.RFDETR, config=cfg), dataset=ds,
                              config=cfg, auxiliary_files={}, output_dir=tmp_path, wandb_run=SimpleNamespace(log=logged.update))

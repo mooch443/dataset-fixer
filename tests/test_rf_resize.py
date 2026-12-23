@@ -1,0 +1,117 @@
+"""RF-DETR resize modes, including the native transform and prediction boundaries."""
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import torch
+from PIL import Image
+
+import dataset_fixer as df
+from conftest import make_yolo_dataset
+from dataset_fixer.model import ModelInput
+from dataset_fixer.rfdetr_engine import predict_inputs
+from dataset_fixer.training.backends import prepare_data, rfdetr_configs, rfdetr_data_module, rfdetr_train_config
+from dataset_fixer.training.preview import _rf_preview_dataset
+from dataset_fixer.training.selection import select
+
+
+def setup_run(tmp_path, mode, **kwargs):
+    root = make_yolo_dataset(tmp_path / "data", task="detect", size=(320, 180))
+    ds = df.Dataset.open(root, progress=False)
+    cfg = df.TrainingConfig(resolution=288, device="cpu", batch_size=2, workers=0, epochs=1,
+                            output_dir=tmp_path / "run", augmentation_samples=1,
+                            backend_options=dict(resize_mode=mode, model={"pretrain_weights": None}, **kwargs))
+    result = SimpleNamespace(dataset=ds, selection=select(ds, type=df.ModelTypes.RFDETR, s="n", config=cfg),
+                             config=cfg, auxiliary_files={})
+    prepare_data(result)
+    return result
+
+
+@pytest.mark.parametrize("mode,height", [("letterbox", 288), ("rectangular", 192)])
+@pytest.mark.parametrize("aug", [None, {}, {"Affine": {"p": 1.0, "keep_ratio": True, "rotate": [0, 0]}}])
+def test_train_val_preview(tmp_path, mode, height, aug):
+    run = setup_run(tmp_path, mode)
+    variant, mc, opts = rfdetr_configs(run.selection, run.config, run.prepared, aug)
+    tc = rfdetr_train_config(variant, dataset_dir=str(run.prepared.location), dataset_file="yolo", **opts)
+    assert tc.model_dump()["resize_mode"] == mode
+    data = rfdetr_data_module(mc, tc)
+    data.setup("fit")
+    for ds in (data._dataset_train, data._dataset_val, _rf_preview_dataset(run, run.prepared, aug)):
+        image, target = ds[0]
+        assert tuple(image.shape) == (3, height, 288)
+        assert target["boxes"][0].tolist() == pytest.approx([.5, .5, .25, .25*162/height], abs=.001)
+
+
+@pytest.mark.parametrize("mode,height", [("letterbox", 288), ("rectangular", 192)])
+def test_predict_boxes(tmp_path, mode, height, monkeypatch):
+    import rfdetr
+    path = tmp_path / "image.png"
+    Image.new("RGB", (320, 180)).save(path)
+    checkpoint = tmp_path / "model.pth"
+    torch.save(dict(model_name="RFDETRNano", model_config=dict(patch_size=16, num_windows=2, resolution=288),
+                    args=dict(resize_mode=mode)), checkpoint)
+    model = df.Model(checkpoint, kind="rfdetr", task="detect")
+
+    def predict(image, shape, **kwargs):
+        assert image.size == (288, height) and shape == (height, 288)
+        top = (height - 162) // 2
+        return SimpleNamespace(xyxy=np.array([[0, 0, 2, 2], [9, top + 9, 279, top + 153]]),
+                               confidence=[.5, .9], class_id=[0, 1])
+
+    monkeypatch.setattr(rfdetr, "from_checkpoint", lambda *a, **kw: SimpleNamespace(
+        predict=predict, inference=lambda **opts: SimpleNamespace(predict=predict)))
+    item = ModelInput("id", path, 320, 180, "image.png")
+    for _ in range(2):
+        output, _, _ = predict_inputs(model, [item], resolution=None, confidence=.2, device="cpu",
+                                      progress=False, backend="native")
+        assert len(output["id"]) == 1
+        assert output["id"][0].class_id == 1
+        assert output["id"][0].bbox == pytest.approx((10, 10, 310, 170))
+
+
+@pytest.fixture(autouse=True)
+def cache(tmp_path, monkeypatch):
+    monkeypatch.setattr("dataset_fixer.convert.cache_root", lambda: tmp_path / "cache")
+    monkeypatch.setattr("dataset_fixer.training.session.cache_root", lambda: tmp_path / "cache")
+
+
+def test_mixed_shapes_and_backward(tmp_path):
+    from rfdetr import RFDETRModelModule
+    run = setup_run(tmp_path, "rectangular")
+    variant, mc, opts = rfdetr_configs(run.selection, run.config, run.prepared, {})
+    tc = rfdetr_train_config(variant, dataset_dir=str(run.prepared.location), dataset_file="yolo", **opts)
+    data = rfdetr_data_module(mc, tc)
+    data.setup("fit")
+    image, target = data._dataset_val[0]
+    portrait = (image.transpose(1, 2), {**target, "boxes": target["boxes"][:, [1, 0, 3, 2]],
+                                       "size": target["size"].flip(0), "orig_size": target["orig_size"].flip(0)})
+    model = RFDETRModelModule(mc, tc).model
+    for other, shape in [((image, target), (192, 288)), (portrait, (288, 288))]:
+        batch, targets = data._collate_fn([(image, target), other])
+        assert tuple(batch.tensors.shape[-2:]) == shape
+        if other is portrait:
+            assert batch.mask[0, 192:, :].all() and batch.mask[1, :, 192:].all()
+        model.zero_grad()
+        out = model(batch, targets)
+        out["pred_logits"].mean().backward()
+        assert any(p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters())
+
+
+def test_modes_and_resume(tmp_path, monkeypatch):
+    from dataclasses import replace
+    run = setup_run(tmp_path, "native")
+    def options(**kwargs):
+        config = replace(run.config, backend_options=kwargs)
+        return rfdetr_configs(run.selection, config, run.prepared, {})[2]
+    assert options() == options(resize_mode="native")
+    with pytest.raises(ValueError, match="resize_mode"):
+        options(resize_mode="wrong")
+    with pytest.raises(ValueError, match="multi_scale"):
+        options(resize_mode="rectangular", multi_scale=True)
+    _, mc, _ = rfdetr_configs(run.selection, run.config, run.prepared, {})
+    monkeypatch.setattr("dataset_fixer.rfdetr_engine.checkpoint_metadata", lambda path: dict(
+        model_name="RFDETRNano", model_config=mc.model_dump(), training_config={"resize_mode": "letterbox"}))
+    run.selection = replace(run.selection, resume=tmp_path / "last.ckpt")
+    assert options()["resize_mode"] == "letterbox"
+    with pytest.raises(ValueError, match="weights="):
+        options(resize_mode="rectangular")
