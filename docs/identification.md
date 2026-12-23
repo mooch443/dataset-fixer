@@ -482,8 +482,9 @@ protocol = id.Protocol(
     gallery_selection="medoids",
     gallery_candidates=256,  # Maximum decoded candidates PER identity.
 )
-result = session.train(protocol, config=config)
-report = result.evaluate(split="val")  # Uses the protocol's enrollment policy.
+with df.TrainingSession() as session:
+    result = session.train(protocol, config=config)
+    report = result.evaluate(split="val")  # Uses the protocol's enrollment policy.
 gallery = result.model.enroll(protocol)
 
 # Also works with a loaded model and an independent labeled reference dataset:

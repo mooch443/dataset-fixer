@@ -184,7 +184,11 @@ try {
   await checkTip(offline.locator('.operation'), '/api/wandb/configure/', /wandb\.configure/);
   await offline.locator('summary').click();
   await checkTip(offline.locator('details'), '/api/trainingconfig/#epochs', /epochs: int/);
-  await checkTip(offline.locator('details'), '/api/train/#config', /Parameter · train/);
+  await checkTip(offline.locator('details'), '/api/trainingsession/#train-config', /Parameter · TrainingSession\.train/);
+  await page.goto(url + '/training/checkpoints/');
+  const recovery = page.locator('[data-example="models/resume_wandb"] .operation');
+  await checkTip(recovery, '/api/trainingsession/#init-resume', /Parameter · TrainingSession/);
+  await checkTip(recovery, '/api/trainingsession/#train', /Method[\s\S]*TrainingSession\.train/);
 
   await page.goto(url + '/loading/validation/');
   const live = page.locator('[data-example="data/validate"]');

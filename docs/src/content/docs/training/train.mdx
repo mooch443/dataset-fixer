@@ -28,7 +28,7 @@ Already have a checkpoint? [Fine-tune an existing model](#fine-tune-an-existing-
     <Install />
   </TabItem>
   <TabItem label="Identification">
-    Include the identification dependencies for encoder training and enrollment.
+    Install the identification extra for encoder training and enrollment. It includes `timm>=1.0.32`. If you already have an older encoder environment, rerun this command to update the dependency.
 
     <Install extra="id" />
   </TabItem>
@@ -65,20 +65,22 @@ The [`TrainingConfig`](/api/trainingconfig/) starts with [one epoch](/api/traini
 
 ## Fit the model
 
+Each example opens a [`TrainingSession`](/api/trainingsession/) and calls [`session.train(dataset, ...)`](/api/trainingsession/#train) inside the `with` block. The session finishes writing checkpoints when the block ends. For a single new run, [`df.train()`](/api/train/) opens and closes its own session, as in the [Drive backup example](/integrations/wandb/#google-drive-backups). To [continue an interrupted run](#weights-or-resume), put [`resume`](/api/trainingsession/#init-resume) on the session.
+
 <Tabs syncKey="model">
   <TabItem label="YOLO">
     Train a YOLO model from locally initialized weights.
 
     <Example name="models/train_yolo" />
 
-    For detection, the script builds `yolo26n` from its architecture file and saves random [starting weights](/api/train/#weights) to `initial.pt`. The suffix changes with the task. For example, pose uses `yolo26n-pose.yaml`. When you [open the checkpoint](/inference/models/), the saved network identifies the architecture even if you rename the file.
+    For detection, the script builds `yolo26n` from its architecture file and saves random [starting weights](/api/trainingsession/#train-weights) to `initial.pt`. The suffix changes with the task. For example, pose uses `yolo26n-pose.yaml`. When you [open the checkpoint](/inference/models/), the saved network identifies the architecture even if you rename the file.
   </TabItem>
   <TabItem label="RF-DETR">
     Try a short RF-DETR run to check the selected architecture.
 
     <Example name="models/train_rfdetr" />
 
-    The [variant](/api/train/#s) is `"preview"` for pose and `"n"` for detection and instance segmentation. The example starts from random weights and takes one optimizer step on a single batch.
+    The [variant](/api/trainingsession/#train-s) is `"preview"` for pose and `"n"` for detection and instance segmentation. The example starts from random weights and takes one optimizer step on a single batch.
 
     **Training for pose?** RF-DETR skips the first ten pose epochs when choosing a checkpoint. Without `"skip_best_epochs": 0`, this one-epoch example ends with `Trainer produced no best checkpoint`. Setting it to zero makes the first epoch eligible.
 
@@ -89,7 +91,7 @@ The [`TrainingConfig`](/api/trainingconfig/) starts with [one epoch](/api/traini
 
     <Example name="models/train_nnunet" />
 
-    The script sets `task = "semantic_segment"` and exports foreground masks. The [backend options](/api/trainingconfig/#backend_options) limit training and validation to one batch each.
+    The script sets `task = "semantic_segment"` and exports foreground masks. The [backend options](/api/trainingconfig/#backend_options) limit training and validation to one batch each. To continue training, keep the full [model ZIP](/inference/models/#open-a-saved-bundle). The final inference checkpoint in nnU-Net 2.9 omits the optimizer state.
   </TabItem>
   <TabItem label="Identification">
     Train an encoder to tell the animals apart from their cropped images.
@@ -115,7 +117,7 @@ For a YOLO or RF-DETR model, put the updated training and validation splits in `
 - [`base.kind`](/api/model/#kind) and [`base.task`](/api/model/#task) identify RF-DETR pose bundles. For those models, the [training options](/api/trainingconfig/#backend_options) let the trainer select a checkpoint after just one epoch.
 - The first line prints the [selected checkpoint](/api/trainingresult/#best_weights). The second gives the new [bundle path](/api/bundle/bundle/#path) under `adapted/`. Pick a fresh [output directory](/api/trainingconfig/#output_dir) for each run.
 
-To start from different [weights](/api/train/#weights), replace `"animals-model.zip"` in [`df.Model()`](/api/model/#init-source) with a local checkpoint (`"best.pt"`), a [mounted Drive file](/integrations/wandb/#google-drive-backups) (`"gdrive:models/animals-model.zip"`) or a [W&B run](/integrations/wandb/#load-a-run) (`"wandb:team/project/run123"`).
+To start from different [weights](/api/trainingsession/#train-weights), replace `"animals-model.zip"` in [`df.Model()`](/api/model/#init-source) with a local checkpoint (`"best.pt"`), a [mounted Drive file](/integrations/wandb/#google-drive-backups) (`"gdrive:models/animals-model.zip"`) or a [W&B run](/integrations/wandb/#load-a-run) (`"wandb:team/project/run123"`).
 
 ### Reuse a TrainingResult
 
@@ -127,18 +129,18 @@ The two paths show where each session saved its model. This example reuses [`res
 
 ### Weights or resume?
 
-Use `session.train(weights=source)` for a fresh optimizer or `TrainingSession(resume=source)` for full recovery. Suppose the last checkpoint was saved after 12 epochs and you set [`epochs=20`](/api/trainingconfig/#epochs).
+Suppose the last checkpoint was saved after 12 epochs and you set [`epochs=20`](/api/trainingconfig/#epochs). Choose one starting point.
 
 | Argument | What happens next |
 | --- | --- |
-| [`weights`](/api/train/#weights) | Fine-tune the best model in the bundle with a fresh optimizer for **20 new epochs**. |
-| [`resume`](/api/trainingsession/#init-resume) | Restore the last saved model and optimizer and train the **8 remaining epochs**. |
+| [`session.train(dataset, weights=base, config=tuning)`](/api/trainingsession/#train-weights) | Fine-tune the best model in the bundle with a fresh optimizer for **20 new epochs**. |
+| [`df.TrainingSession(resume=base)`](/api/trainingsession/#init-resume) followed by [`session.train(dataset, config=tuning)`](/api/trainingsession/#train) | Restore the last saved model and optimizer and train the **8 remaining epochs**. |
 
-**Using a W&B or CoreWeave Forge link?** [`resume` continues the original run](/training/checkpoints/#resume-from-wb-or-drive) and uploads full checkpoints by default. Add [`wandb=False`](/api/trainingsession/#init-wandb) to download the checkpoint and continue locally. [`weights`](/api/train/#weights) starts a separate experiment.
+**Using a W&B or CoreWeave Forge link?** [`resume` continues the original run](/training/checkpoints/#resume-from-wb-or-drive) and uploads full checkpoints by default. Add [`wandb=False`](/api/trainingsession/#init-wandb) to download the checkpoint and continue locally. [`weights`](/api/trainingsession/#train-weights) starts a separate experiment.
 
-For [recovery](/training/checkpoints/#recover-after-a-failure), remove `weights=base` from `session.train()`, pass [`resume=result.resumable_checkpoint`](/api/trainingresult/#resumable_checkpoint) to `TrainingSession` and set the total epoch count in `tuning`. You can also use `resume=base` if the bundle includes the full checkpoint. A best-only bundle lacks the optimizer state. Keep the original data, resolution and learning rate schedule and choose a new output directory.
+For [recovery](/training/checkpoints/#recover-after-a-failure), use a full bundle or [`result.resumable_checkpoint`](/api/trainingresult/#resumable_checkpoint). Keep the original data, resolution and learning rate schedule and choose a fresh [output directory](/api/trainingconfig/#output_dir).
 
-For an older RF-DETR checkpoint, use [`weights`](/api/train/#weights) if you want to change the schedule or the saved optimizer state is incompatible. The loader reads the classification loss weight from older checkpoints automatically.
+For an older RF-DETR checkpoint, use [`weights`](/api/trainingsession/#train-weights) if you want to change the schedule or the saved optimizer state is incompatible. The loader reads the classification loss weight from older checkpoints automatically.
 
 ## Point localization
 

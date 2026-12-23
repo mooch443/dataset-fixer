@@ -27,7 +27,12 @@ Check [`archive.files`](/api/bundle/bundle/#files) for the manifest and `weights
 
 ## Recover after a failure
 
-If training stops before the last epoch, pass the latest full checkpoint to [`TrainingSession(resume=source)`](/api/trainingsession/#init-resume). In the [YOLO example](/training/train/#fit-the-model), remove `weights="initial.pt"` from [`session.train()`](/api/trainingsession/#train). A recovery session accepts one training call. Choose a fresh [`output_dir`](/api/trainingconfig/#output_dir) because training rejects the existing run folder. Keep [`epochs`](/api/trainingconfig/#epochs) at the total you want to reach, including completed epochs.
+Copy the path printed after **Resume from** into `source` in the [script below](#resume-from-wb-or-drive). A full local ZIP works too. Keep [`epochs`](/api/trainingconfig/#epochs) at the original target and use a fresh [output directory](/api/trainingconfig/#output_dir).
+
+If older code raises `TypeError` for an unexpected keyword, update the call that failed.
+
+- Replace `df.train(dataset, session=session, ...)` with [`session.train(dataset, ...)`](/api/trainingsession/#train) inside the existing `with` block.
+- For `df.train(..., resume=source)`, move the checkpoint to [`df.TrainingSession(resume=source)`](/api/trainingsession/#init-resume). Call [`session.train()`](/api/trainingsession/#train) once and omit [`weights`](/api/trainingsession/#train-weights). Open another session for a second recovery.
 
 ## Resume from W&B or Drive
 
@@ -35,14 +40,14 @@ Suppose your best score came at epoch 9 and training stopped after epoch 12 of 2
 
 | Goal | Argument | Result |
 | --- | --- | --- |
-| Finish the interrupted run | [`resume=source`](/api/trainingsession/#init-resume) | Restore the model and optimizer at epoch 12. Train the remaining 8 epochs. |
-| Start a new experiment | [`weights=source`](/api/train/#weights) | Load the best weights from epoch 9. Train 20 new epochs with a fresh optimizer. |
+| Finish the interrupted run | [`TrainingSession(resume=source)`](/api/trainingsession/#init-resume) | Restore the model and optimizer at epoch 12. Train the remaining 8 epochs. |
+| Start a new experiment | [`session.train(dataset, weights=source)`](/api/trainingsession/#train-weights) in a fresh session | Load the best weights from epoch 9. Train 20 new epochs with a fresh optimizer. |
 
 Replace the Forge URL with your run URL and point [`Dataset.open`](/api/dataset/#open) at the original training and validation data. Keep the original resolution and schedule. Run the script with `start_training = False` to preview the URL and target epoch without connecting to W&B.
 
 <Example name="models/resume_wandb" />
 
-When the printed values are right, [sign in](/integrations/wandb/#track-a-training-run) and set `start_training = True`. **This downloads the checkpoint and writes to the original W&B run.** After training, [`continued.bundle.path`](/api/bundle/bundle/#path) points to the new local ZIP.
+Set `start_training = True` when the printed values are right. **With a W&B or Forge link, this downloads the checkpoint and writes to the original run.** [Sign in](/integrations/wandb/#track-a-training-run) first. A local file or mounted Drive path works without W&B. After training, [`continued.bundle.path`](/api/bundle/bundle/#path) points to the new local ZIP.
 
 - **Run ID.** You can also set `source` to `"wandb:team/project/run123"` or `"https://wandb.ai/team/project/runs/run123"`. The [ID](/integrations/wandb/#load-a-run) is `run123`. [`resume`](/api/trainingsession/#init-resume) checks published versions newest first, skipping best-only uploads. This also applies when you pass a [`Model`](/api/model/) opened from a run artifact.
 - **Target epoch.** [`epochs=20`](/api/trainingconfig/#epochs) includes the 12 completed epochs. With no [`wandb` override](/api/trainingsession/#train-wandb), training continues the same history and publishes full checkpoints. If W&B cannot reopen that run, training stops before the first batch.

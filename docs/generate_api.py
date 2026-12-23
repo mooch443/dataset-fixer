@@ -459,7 +459,9 @@ class Reference:
                                     "[resume from W&B, Forge or Drive](/training/checkpoints/#resume-from-wb-or-drive).")
                 if (key, name) in {("Model", "source"), ("Model.load_many", "models")}:
                     description += " See [model source syntax](#model-sources)."
-                if (key, name) in {("TrainingSession", "wandb"), ("train", "wandb")}:
+                if key == "train" and name == "wandb":
+                    description += " [Track a training run](/integrations/wandb/#track-a-training-run)."
+                if key in {"TrainingSession", "TrainingSession.train"} and name == "wandb":
                     description += (" [Track a training run](/integrations/wandb/#track-a-training-run) or "
                                     "[continue an existing run](/training/checkpoints/#resume-from-wb-or-drive).")
                 if (key, name) == ("CheckpointConfig", "wandb_contents"):

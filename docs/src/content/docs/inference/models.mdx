@@ -38,6 +38,6 @@ Use the trained model immediately without looking up a file path.
 
 <Example name="models/load" />
 
-[`train`](/api/train/) returns a [`TrainingResult`](/api/trainingresult/). While you still have that object in Python, use [`result.model`](/api/trainingresult/#model) to open the selected checkpoint directly. The complete script [fits a detector](/training/train/#fit-the-model) before printing the result.
+Both [`session.train()`](/api/trainingsession/#train) and [`df.train()`](/api/train/) return a [`TrainingResult`](/api/trainingresult/). While you still have that object in Python, use [`result.model`](/api/trainingresult/#model) to open the selected checkpoint directly. The complete script [fits a detector](/training/train/#fit-the-model) before printing the result.
 
 Find [`best_weights`](/api/trainingresult/#best_weights) in the printout to locate the file used for [prediction](/inference/predict/). The [`bundle`](/api/trainingresult/#bundle) entry points to the ZIP you can move to another machine. [`finished`](/api/trainingresult/#finished) tells you whether the session has finished its work.

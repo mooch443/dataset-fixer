@@ -158,7 +158,8 @@ def check(run, scope, task, figures):
 
 EXPLANATIONS = {
     "models/drive_backup": "The [backup](/api/checkpointconfig/#backup_dir) has the same digest as the local bundle. "
-                           "Reopening it identifies an Ultralytics detection model.",
+                           "Reopening it identifies an Ultralytics detection model. To restore the optimizer as well, "
+                           "pass the ZIP to [`TrainingSession(resume=...)`](/api/trainingsession/#init-resume).",
     "models/config": "The first record shows a single [epoch](/api/trainingconfig/#epochs) with two images per batch. "
                      "The second sets the [checkpoint interval](/api/checkpointconfig/#every_n_epochs) to one epoch.",
     "models/train_yolo": "The YAML file initializes the detector locally. When the [session](/api/trainingsession/) "

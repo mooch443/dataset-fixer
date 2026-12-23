@@ -1350,6 +1350,8 @@ def test_auto_resume_wandb_session_publishes_full_checkpoint(pose, tmp_path, run
         return selected
     def fit(result, prepared, augmentations):
         result._capture(None, checkpoints(tmp_path, 1))
+    # Bind the lazy preview import to the real selector before stubbing session recovery.
+    monkeypatch.setattr("dataset_fixer.training.preview.select", select)
     monkeypatch.setattr("dataset_fixer.training.selection.select", resolve)
     monkeypatch.setitem(ADAPTERS, df.ModelTypes.RFDETR, fit)
     source = selected.provenance["source"]

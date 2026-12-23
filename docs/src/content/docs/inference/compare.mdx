@@ -25,6 +25,8 @@ Compare two thresholds on the same validation images. The complete script prepar
 
 Read [`comparison.ranking`](/api/comparisonresult/#ranking) across the two rows. The `model` labels differ, but the [`model_type`](/api/model/#model_type) column shows the same architecture. The scores tie on these six images, so the higher threshold gave no improvement here.
 
+After prediction caching finishes, [`models.compare()`](/api/modelcollection/#compare) still has to score the objects, build the plots and save the report. Watch the console for `Computing comparison statistics` and `Saving comparison report`. A repeat run may reuse cached scores. Set [`progress=False`](/api/modelcollection/#compare-progress) to hide these messages.
+
 For two different checkpoints, [`Model.load_many`](/api/model/#load_many) also accepts named paths and runs. Try naming the entries `baseline` and `candidate`, with `"local.pt"` and `"wandb:team/project/run123"` as their respective values. Replace the [team, project and run ID](/inference/models/#model-sources) with your own.
 
 ## Compare the masks

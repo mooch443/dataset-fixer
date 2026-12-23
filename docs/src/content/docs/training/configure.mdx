@@ -22,12 +22,12 @@ Each [training script](/training/train/#fit-the-model) includes its own copy of 
 
 <Tabs syncKey="model">
   <TabItem label="YOLO">
-    YOLO keeps the 96-pixel inputs and batch of two. The [starting weights](/api/train/#weights) come from the local file `initial.pt`.
+    YOLO keeps the 96-pixel inputs and batch of two. The [starting weights](/api/trainingsession/#train-weights) come from the local file `initial.pt`.
   </TabItem>
   <TabItem label="RF-DETR">
     The [training example](/training/train/#fit-the-model) fixes the input at 288 × 288 pixels. To keep more detail in large photos, change [`resolution`](/api/trainingconfig/#resolution) in the `replace` call. Keep `"multi_scale": "off"` in [`backend_options`](/api/trainingconfig/#backend_options) for a fixed size. With the default `"per-batch"`, RF-DETR varies the input size around that resolution.
 
-    Check the [model size](/api/train/#s) before choosing a resolution. For example, 2560 works for the Nano detector. For pose, choose 2544 or 2568 instead. The [rotation preview](#preview-training-augmentations) shows the error and retries with a valid size.
+    Check the [model size](/api/trainingsession/#train-s) before choosing a resolution. For example, 2560 works for the Nano detector. For pose, choose 2544 or 2568 instead. The [rotation preview](#preview-training-augmentations) shows the error and retries with a valid size.
 
     | Task | Size | Required multiple | Near 2560 px |
     | --- | --- | --- | --- |
@@ -36,12 +36,14 @@ Each [training script](/training/train/#fit-the-model) includes its own copy of 
     | Instance segmentation | `s`, `m`, `l`, `xl`, `2xl` | 24 | 2544 or 2568 |
     | Pose | `preview` | 24 | 2544 or 2568 |
 
-    Small (`s="s"`) is the default for detection and instance segmentation. Set `resolution=None` to use the model's own size. When loading [weights](/api/train/#weights), omit `s` to keep the saved architecture. A [resumed run](/api/train/#resume) also keeps its original resolution.
+    Small (`s="s"`) is the default for detection and instance segmentation. Set `resolution=None` to use the model's own size. When loading [weights](/api/trainingsession/#train-weights), omit `s` to keep the saved architecture. A [resumed run](/api/trainingsession/#init-resume) also keeps its original resolution.
 
     <details>
     <summary>Adjust the learning rate or log validation loss</summary>
 
     For a longer run, add `"lr_scheduler": "cosine"` and `"lr_scheduler_kwargs": {"min_factor": 0.05}` to the training example's [options](/api/trainingconfig/#backend_options). This lowers the learning rate toward 5% of its starting value. The same settings work with RF-DETR 1.8.3 and 1.13.2.
+
+    If Python reports `backend_options must be a mapping, got tuple`, check the end of the `options` assignment. A comma **after** the closing brace makes `options = {...},` a one-item tuple. Remove that comma. Commas between dictionary entries are fine.
 
     If your charts are missing validation loss, add `"compute_val_loss": True` to the same dictionary. To see scores for each class, add `"log_per_class_metrics": True`.
     </details>
@@ -50,7 +52,7 @@ Each [training script](/training/train/#fit-the-model) includes its own copy of 
     The semantic mask example uses 64-pixel inputs and a [batch size](/api/trainingconfig/#batch_size) of one.
   </TabItem>
   <TabItem label="Identification">
-    [`id.train`](/api/id/train/) processes two 96-pixel crops at a time. Its [backend options](/api/trainingconfig/#backend_options) start the encoder without pretrained weights.
+    [`session.train()`](/api/trainingsession/#train) processes two 96-pixel crops at a time. Its [backend options](/api/trainingconfig/#backend_options) start the encoder without pretrained weights.
   </TabItem>
 </Tabs>
 
@@ -73,7 +75,7 @@ The bird faces right in the original and left in the copy. Its orange box moves 
 
 ### Augment images during training
 
-Pass transforms to [`df.train()`](/api/train/#augmentations) to vary an image each time the model sees it. The files on disk stay unchanged.
+Pass transforms to [`session.train()`](/api/trainingsession/#train-augmentations) to vary an image each time the model sees it. The files on disk stay unchanged.
 
 For an overhead camera, try rotating the image and simulating occasional changes in lighting and focus. This example [fine-tunes a saved model](/training/train/#fine-tune-an-existing-model). **Copy sample script** creates the training folder and model bundle for you.
 
@@ -88,7 +90,7 @@ For an overhead camera, try rotating the image and simulating occasional changes
 <details>
 <summary>Which training settings can I use?</summary>
 
-Omit [`augmentations`](/api/train/#augmentations) to keep the trainer's defaults. The list above works directly with YOLO, RF-DETR and identification. The way you customize or disable transforms depends on the trainer.
+Omit [`augmentations`](/api/trainingsession/#train-augmentations) to keep the trainer's defaults. The list above works directly with YOLO, RF-DETR and identification. The way you customize or disable transforms depends on the trainer.
 
 | Trainer | Custom settings | Disable transforms |
 | --- | --- | --- |

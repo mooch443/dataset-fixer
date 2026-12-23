@@ -27,6 +27,8 @@ To publish a run, [sign in to W&B](https://docs.wandb.ai/models/ref/cli/wandb-lo
 
 When training starts, the framework tags the run with the device the trainer selected, including automatic selection. Apple MPS uses `metal`, NVIDIA CUDA uses `cuda`, and CPU uses `cpu`. Resuming on a different device replaces the previous device tag and preserves other tags.
 
+For RF-DETR, look for `RF-DETR epoch 1/20 complete` in the W&B console on a 20-epoch run. Each completed epoch prints its available scores and losses, even when the notebook progress bar only appears in Colab.
+
 To compare RF-DETR and YOLO runs in the same W&B charts, select `metrics/mAP50(B)` or `metrics/mAP50-95(B)` for boxes. Use `(M)` for instance masks and `(P)` for keypoints. RF-DETR also logs `metrics/precision` and `metrics/recall` with `(M)` for segmentation and `(B)` for detection and pose.
 
 For RF-DETR, check the original `val/` charts to see which weights were scored. By default, RF-DETR 1.13.2 evaluates an exponential moving average (EMA) of the weights, a copy smoothed over training steps. Version 1.8.3 scores the current weights too and logs the EMA results separately. To compare checkpoints using the same evaluator, [score them together on a held-out split](/inference/compare/#compare-a-collection).
