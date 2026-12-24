@@ -197,3 +197,32 @@ def test_invalid_prediction_scores_are_rejected_in_fresh_and_cached_results(tmp_
         _assert_exact_predictions(cohort, {"image": [prediction]}, "model")
     with pytest.raises(df.DatasetValidationError, match="Cached prediction score"):
         _validate_cached_predictions([prediction], record, cohort, tmp_path / "cache.npz")
+
+
+def test_rectangular_native_snapshot_matches_dynamic_and_separates_cache(tmp_path):
+    import rfdetr
+    from dataset_fixer.rfdetr_engine import rectangular_strategy
+    if rectangular_strategy("auto", "cuda") != "fixed":
+        pytest.skip("RF-DETR predates native rectangular snapshots")
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(7)
+        source = rfdetr.RFDETRNano(pretrain_weights=None, device="cpu", resolution=288,
+                                   num_classes=1, num_queries=5, num_select=5, group_detr=1)
+    checkpoint = tmp_path / "model.pth"
+    torch.save(dict(model=source.model.model.state_dict(), model_name="RFDETRNano",
+                    model_config=source.model_config.model_dump(),
+                    args=dict(resize_mode="rectangular", class_names=["animal"])), checkpoint)
+    model = df.Model(checkpoint, device="cpu")
+    path = tmp_path / "image.png"
+    Image.fromarray(np.random.default_rng(7).integers(256, size=(180, 320, 3), dtype=np.uint8)).save(path)
+    options = dict(prediction_cache=tmp_path / "predictions", progress=False, confidence=0)
+    outputs = []
+    for mode in ("dynamic", "fixed"):
+        settings = {"rectangular_inference": mode}
+        result = model.predict(path, settings=settings, **options)
+        assert result.settings["optimized_for_inference"] is (mode == "fixed")
+        objects = result[0].objects
+        assert objects
+        outputs.append(sorted((obj.score, *obj.bbox) for obj in objects))
+        model.predict(path, cache_only=True, settings=settings, **options)
+    np.testing.assert_allclose(*outputs, atol=1e-3, rtol=1e-4)

@@ -1231,9 +1231,17 @@ class Model:
     def _prediction_settings(self, device=None, settings=None) -> dict[str, Any]:
         """Resolve defaults shared by prediction and comparison before hashing their caches."""
         options = {**self.settings, **dict(settings or {})}
-        if self.kind == "rfdetr" and str(self._resolved_device(device)).split(":")[0] == "mps":
-            from .rfdetr_engine import mps_autocast_enabled
-            options["mps_autocast"] = mps_autocast_enabled(options.get("mps_autocast"))
+        if self.kind == "rfdetr":
+            from .rfdetr_engine import mps_autocast_enabled, rectangular_strategy
+            target = self._resolved_device(device)
+            if target is None:
+                import torch
+                target = "cuda" if torch.cuda.is_available() else "cpu"
+            kind = str(target).split(":")[0]
+            if kind == "mps":
+                options["mps_autocast"] = mps_autocast_enabled(options.get("mps_autocast"))
+            options["rectangular_inference"] = rectangular_strategy(
+                options.get("rectangular_inference", "auto"), kind, options.get("mps_autocast"))
         return options
 
     def _resolved_device(self, override: str | None = None) -> str | None:

@@ -328,6 +328,23 @@ def rfdetr_configs(selection, config, prepared, augmentations):
     if ("uint8_transfer" in fields and selection.task == "detect" and not selection.resume
             and str(mc.device).split(":")[0] == "cuda"):
         options.setdefault("uint8_transfer", True)
+    # A cold capture took several minutes on an A100. Reserve automatic capture
+    # for long jobs at measured resolutions. Native Lightning checks the actual
+    # device, optimizer, precision, callbacks and driver before capturing.
+    if ("full_step_cuda_graph" in type(mc).model_fields and not selection.resume
+            and "full_step_cuda_graph" not in model_options and selection.task == "detect"):
+        import sys
+        enabled = (
+            sys.platform == "linux" and str(mc.device).split(":")[0] == "cuda"
+            and mode == "native" and mc.resolution in (3008, 3840)
+            and options.get("multi_scale") in (False, "off") and options.get("square_resize_div_64", True)
+            and options.get("grad_accum_steps", 1) == 1 and not mc.cuda_graphs
+            and (options.get("devices", 1) == 1 or
+                 isinstance(options.get("devices"), list) and len(options["devices"]) == 1)
+            and not options.get("trainer") and not options.get("trainer_options", {}).get("fast_dev_run")
+            and prepared.split_statistics["train"]["images"] * options.get("epochs", fields["epochs"].default) >= 6000
+        )
+        mc = mc.model_copy(update={"full_step_cuda_graph": enabled})
     return variant, mc, options
 
 

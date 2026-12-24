@@ -113,7 +113,45 @@ def mps_autocast_enabled(requested: bool | None) -> bool:
     return supported
 
 
-def predict_inputs(model, inputs, *, resolution, confidence, device, progress, backend, mps_autocast=None):
+def rectangular_strategy(requested, device, mps_autocast=None):
+    """Resolve the rectangular runtime before looking up prediction caches."""
+    if requested not in ("auto", "fixed", "dynamic"):
+        raise ValueError("rectangular_inference must be auto, fixed or dynamic")
+    if requested == "dynamic":
+        return requested
+    if requested == "auto" and device not in ("cuda", "mps"):
+        return "dynamic"
+    from rfdetr.config import ModelConfig
+    from typing import get_args
+    if tuple[int, int] not in get_args(ModelConfig.model_fields["resolution"].annotation):
+        if requested == "fixed":
+            raise ValueError("Fixed rectangular inference requires RF-DETR 1.14")
+        return "dynamic"
+    if requested == "auto" and device == "mps" and not mps_autocast_enabled(mps_autocast):
+        return "dynamic"
+    return "fixed"
+
+
+class _RectangularSnapshots:
+    """Bound the native snapshots to two padded shapes per model, resolution and device."""
+
+    def __init__(self, path, overrides, dtype):
+        from functools import lru_cache
+        import rfdetr
+
+        @lru_cache(maxsize=2)
+        def snapshot(shape):
+            source = rfdetr.from_checkpoint(str(path), **{**overrides, "resolution": shape})
+            return source.inference(compile=False, dtype=dtype)
+
+        self.snapshot = snapshot
+
+    def predict(self, canvas, *, shape, **kwargs):
+        return self.snapshot(shape).predict(canvas, shape=shape, **kwargs)
+
+
+def predict_inputs(model, inputs, *, resolution, confidence, device, progress, backend, mps_autocast=None,
+                   rectangular_inference="auto"):
     if backend != "native":
         raise ValueError("RF-DETR currently supports inference='native'")
     import rfdetr
@@ -123,22 +161,28 @@ def predict_inputs(model, inputs, *, resolution, confidence, device, progress, b
     dtype = torch.float16 if device_type == "cuda" else torch.float32
     from tqdm.auto import tqdm
     from .comparison.types import Prediction
-    key = ("rfdetr", resolution, device)
+    strategy = rectangular_strategy(rectangular_inference, device_type, mps_autocast)
+    fixed = strategy == "fixed"
+    half_mps = device_type == "mps" and mps_autocast_enabled(mps_autocast)
+    key = ("rfdetr", resolution, device, strategy, half_mps if fixed else False)
     native = model._runtime.get(key)
     resize = model._runtime.get(key + ("resize",))
     if native is None:
         metadata = checkpoint_metadata(model.path)
         overrides = resolution_overrides(metadata["model_config"], resolution)
         overrides["device"] = device
-        native = rfdetr.from_checkpoint(str(model.path), **overrides)
         mode = metadata["training_config"].get("resize_mode", "native")
         if mode != "native":
             from .training.rf_resize import AspectResize
             cfg = metadata["model_config"]
             resize = AspectResize(
                 mode, resolution or cfg["resolution"], cfg["patch_size"] * cfg["num_windows"])
-        # Even uncompiled optimized snapshots fix both dimensions. Only the
-        # source predictor accepts a different rectangular shape on every call.
+        if mode == "rectangular" and fixed:
+            # Keep the trained PE grid. A tuple alone would derive a new rectangular grid.
+            overrides.setdefault("positional_encoding_size", cfg.get("positional_encoding_size") or resize.edge // cfg["patch_size"])
+            native = _RectangularSnapshots(model.path, overrides, torch.float16 if half_mps else dtype)
+        else:
+            native = rfdetr.from_checkpoint(str(model.path), **overrides)
         if mode != "rectangular":
             with torch.inference_mode():
                 if hasattr(native, "inference"):
@@ -150,13 +194,13 @@ def predict_inputs(model, inputs, *, resolution, confidence, device, progress, b
         model._runtime[key] = native
         if resize:
             model._runtime[key + ("resize",)] = resize
-    optimized = not resize or resize.mode != "rectangular"
-    dynamic_mps = not optimized and device_type == "mps"
-    if dynamic_mps and mps_autocast_enabled(mps_autocast):
+    rectangular = resize is not None and resize.mode == "rectangular"
+    optimized = not rectangular or fixed
+    if rectangular and half_mps:
         dtype = torch.float16
     use_amp = not optimized and dtype == torch.float16
     # Explicit FP32 must also suspend an enclosing caller's Metal autocast context.
-    manage_amp = use_amp or (dynamic_mps and mps_autocast_enabled(None))
+    manage_amp = use_amp or (rectangular and device_type == "mps" and mps_autocast_enabled(None))
     task = model.task or checkpoint_metadata(model.path)["task"]
     output = {}
     for item in tqdm(inputs, desc="RF-DETR predictions", disable=not progress):

@@ -75,7 +75,7 @@ def test_predict_boxes(tmp_path, mode, height, device, monkeypatch):
     item = ModelInput("id", path, 320, 180, "image.png")
     for _ in range(2):
         output, _, settings = predict_inputs(model, [item], resolution=None, confidence=.2, device=device,
-                                              progress=False, backend="native")
+                                              progress=False, backend="native", rectangular_inference="dynamic")
         assert not torch.is_autocast_enabled(backend)
         assert settings["autocast"] is amp
         assert settings["inference_dtype"] == ("float16" if cuda or amp else "float32")
@@ -151,7 +151,7 @@ def test_mps_autocast_override_and_prediction_cache(tmp_path, monkeypatch):
         return SimpleNamespace(xyxy=np.array([[10., 15., 30., 40.]]), confidence=[.75], class_id=[0])
 
     monkeypatch.setattr(rfdetr, "from_checkpoint", lambda *args, **kwargs: SimpleNamespace(predict=predict))
-    model = df.Model(checkpoint, device="mps", resolution=96)
+    model = df.Model(checkpoint, device="mps", resolution=96, settings={"rectangular_inference": "dynamic"})
     full = {"mps_autocast": False}
     fp32_model = df.Model(checkpoint, device="mps", resolution=96, settings=full)
     assert parse_models([model])[0].inference_overrides["mps_autocast"] is True
@@ -217,3 +217,73 @@ def test_native_long_edge_above_coco_cap(tmp_path):
         image, target = ds[0]
         assert image.shape == (3, 1696, 3008)
         assert target["boxes"][0].tolist() == pytest.approx([.5, .5, .25, .25*1692/1696])
+
+
+def test_rectangular_strategy_and_shape_cache(tmp_path, monkeypatch):
+    import rfdetr
+    from dataset_fixer.rfdetr_engine import rectangular_strategy, predict_inputs
+    assert rectangular_strategy("auto", "cpu") == "dynamic"
+    assert rectangular_strategy("auto", "mps", False) == "dynamic"
+    with pytest.raises(ValueError, match="rectangular_inference"):
+        rectangular_strategy("bad", "cuda")
+    if "full_step_cuda_graph" not in rfdetr.config.ModelConfig.model_fields:
+        assert rectangular_strategy("auto", "cuda") == "dynamic"
+        with pytest.raises(ValueError, match="1.14"):
+            rectangular_strategy("fixed", "cuda")
+        return
+    assert rectangular_strategy("auto", "cuda") == "fixed"
+    checkpoint = tmp_path / "model.pth"
+    torch.save(dict(model_name="RFDETRNano", model_config=dict(patch_size=16, num_windows=2, resolution=288,
+                    positional_encoding_size=18), args=dict(resize_mode="rectangular")), checkpoint)
+    model = df.Model(checkpoint, kind="rfdetr", task="detect")
+    loads = []
+    def load(path, resolution, device, positional_encoding_size):
+        assert positional_encoding_size == 18
+        loads.append(resolution)
+        def predict(canvas, shape, **kwargs):
+            assert shape == resolution == canvas.size[::-1]
+            return SimpleNamespace(xyxy=np.array([[0, 0, *canvas.size]]), confidence=[.8], class_id=[0])
+        def inference(compile, dtype):
+            assert not compile and dtype == torch.float16
+            return SimpleNamespace(predict=predict)
+        return SimpleNamespace(inference=inference)
+    monkeypatch.setattr(rfdetr, "from_checkpoint", load)
+    items = []
+    for i, size in enumerate([(320, 180), (180, 320), (320, 180), (320, 320), (180, 320)]):
+        path = tmp_path / f"{i}.png"
+        Image.new("RGB", size).save(path)
+        items.append(ModelInput(str(i), path, *size, path.name))
+    output, _, settings = predict_inputs(model, items, resolution=None, confidence=.2, device="cuda",
+                                         progress=False, backend="native")
+    assert settings["optimized_for_inference"] and not settings["autocast"]
+    assert loads == [(192, 288), (288, 192), (288, 288), (288, 192)]
+    for item in items:
+        assert output[item.image_id][0].bbox == pytest.approx((0, 0, item.width, item.height))
+
+
+def test_long_square_graph_policy(tmp_path, monkeypatch):
+    from dataclasses import replace
+    import sys
+    run = setup_run(tmp_path, "native")
+    monkeypatch.setattr(sys, "platform", "linux")
+    def graph(mode="native", epochs=3000, model=None, **extra):
+        config = replace(run.config, resolution=3008, device="cuda", epochs=epochs, backend_options={
+            "resize_mode": mode, "multi_scale": False, "model": model or {}, **extra})
+        return getattr(rfdetr_configs(run.selection, config, run.prepared, {})[1], "full_step_cuda_graph", None)
+    if graph() is None:
+        return
+    assert graph() is True
+    assert not graph(epochs=2999)
+    assert not graph(devices=2)
+    assert not graph(epochs=1)
+    assert not graph(grad_accum_steps=2)
+    assert not graph("rectangular")
+    assert not graph("letterbox")
+    assert not graph(model={"full_step_cuda_graph": False})
+    assert graph(epochs=1, model={"full_step_cuda_graph": True})
+
+    _, mc, _ = rfdetr_configs(run.selection, replace(run.config, resolution=3008), run.prepared, {})
+    monkeypatch.setattr("dataset_fixer.rfdetr_engine.checkpoint_metadata", lambda path: dict(
+        model_name="RFDETRNano", model_config=mc.model_dump(), training_config={}))
+    run.selection = replace(run.selection, resume=tmp_path / "last.ckpt")
+    assert not graph()
