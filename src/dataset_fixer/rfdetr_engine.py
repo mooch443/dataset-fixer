@@ -37,7 +37,10 @@ def checkpoint_metadata(path: Path, *, checkpoint: dict[str, Any] | None = None)
         raise NotRFDETRCheckpoint(f"Checkpoint has no RF-DETR identity: {path}")
     if not name:
         # The native release catalogue also identifies legacy run-file weights.
-        from rfdetr.detr import _CHECKPOINT_MODEL_MAP_ENTRIES
+        try:
+            from rfdetr.detr._checkpoint import _CHECKPOINT_MODEL_MAP_ENTRIES
+        except ModuleNotFoundError:  # RF-DETR through 1.13 ships detr.py.
+            from rfdetr.detr import _CHECKPOINT_MODEL_MAP_ENTRIES
         name = next((variant for key, variant in _CHECKPOINT_MODEL_MAP_ENTRIES if key in source), None)
     if not name:
         raise ValueError("RF-DETR checkpoint must identify its model variant")

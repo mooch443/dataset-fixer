@@ -71,7 +71,9 @@ def configure_dataset(dataset, mc, tc):
     steps = getattr(dataset._transforms, "transforms", ())
     indices = [i for i, step in enumerate(steps) if _generated_resize(step)]
     if len(indices) != 1:
-        raise ValueError("Cannot identify the generated RF-DETR resize. Use RF-DETR 1.13.2 or resize_mode='native'.")
+        raise ValueError("Cannot identify the generated RF-DETR resize. Use a supported RF-DETR release or resize_mode='native'.")
+    # Even in 1.14, a fixed (H, W) resizes directly, while the proportional
+    # pipeline caps the long edge at 1333. Only replace that sizing step.
     steps[indices[0]] = AspectResize(tc.resize_mode, mc.resolution, mc.patch_size * mc.num_windows)
     dataset._df_resize_installed = True
     return dataset

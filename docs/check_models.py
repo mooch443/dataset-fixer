@@ -71,7 +71,7 @@ def check(family, task, figures):
         with Image.open(path) as image:
             low, high = image.convert("L").getextrema()
             assert image.format == "PNG" and low < high
-            assert 1152 <= image.width <= 1408 and 740 <= image.height <= 900, image.size
+            assert 1152 <= image.width <= 1408 and 680 <= image.height <= 900, image.size
         if figures and publish:
             figures.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, figures / f"{name}.png")

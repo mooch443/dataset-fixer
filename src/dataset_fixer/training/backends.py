@@ -262,7 +262,7 @@ def rfdetr_configs(selection, config, prepared, augmentations):
         options = {**saved_options, **options}
     if mode != "native":
         if selection.task != "detect" or "scale_jitter" not in fields or "do_random_resize_via_padding" in fields:
-            raise ValueError("Aspect-preserving resize_mode requires RF-DETR 1.13.2 detection")
+            raise ValueError("Aspect-preserving resize_mode requires RF-DETR 1.13.2 or newer for detection")
         if options.get("multi_scale") is False:
             options["multi_scale"] = "off"
         for key, value in dict(multi_scale="off", square_resize_div_64=False, scale_jitter=False,
@@ -277,7 +277,7 @@ def rfdetr_configs(selection, config, prepared, augmentations):
         raise ValueError("Use weights= to select RF-DETR initialization")
     if selection.weights or selection.resume:
         for key, value in model_options.items():
-            if key not in {"device", "resolution", "positional_encoding_size"} and model_values.get(key) != value:
+            if key not in {"device", "resolution", "positional_encoding_size", "full_step_cuda_graph"} and model_values.get(key) != value:
                 raise ValueError(f"RF-DETR checkpoint architecture conflicts with model option {key!r}")
     if selection.resume and model_options.get("resolution", model_values["resolution"]) != model_values["resolution"]:
         raise ValueError("Change resolution with weights=, not full-state resume")
@@ -323,6 +323,11 @@ def rfdetr_configs(selection, config, prepared, augmentations):
     mc = variant._model_config_class(**model_values)
     if mode != "native" and getattr(mc, "num_channels", 3) != 3:
         raise ValueError("Aspect-preserving resize_mode requires RGB images")
+    # Native 1.14 defers normalization until after transfer for byte-valued
+    # images. Float augmentations and mixed batches use its normal fallback.
+    if ("uint8_transfer" in fields and selection.task == "detect" and not selection.resume
+            and str(mc.device).split(":")[0] == "cuda"):
+        options.setdefault("uint8_transfer", True)
     return variant, mc, options
 
 

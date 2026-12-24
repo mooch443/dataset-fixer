@@ -30,7 +30,7 @@ class TrainingConfig(Printable):
     conflicting native aliases are rejected rather than silently overridden.
 
     Parameters:
-        resolution: Exact square input size in pixels. RF-DETR checks divisibility
+        resolution: Input size in pixels, or the long edge for aspect-preserving RF-DETR modes. RF-DETR checks divisibility
             by patch size times window count before preparing the dataset and
             suggests nearby valid sizes. Leave unset for the model default.
         epochs: Total epochs, including completed epochs for explicit resume.

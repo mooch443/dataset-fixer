@@ -41,15 +41,19 @@ Each [training script](/training/train/#fit-the-model) includes its own copy of 
     <details>
     <summary>Adjust the learning rate or log validation loss</summary>
 
-    For RGB detection with RF-DETR 1.13.2, set `"resize_mode"` in [backend options](/api/trainingconfig/#backend_options) to control the input shape.
+    For RGB detection with RF-DETR 1.13.2 or 1.14.0, set `"resize_mode"` in [backend options](/api/trainingconfig/#backend_options) to control the input shape.
 
     - `"native"` (default) leaves RF-DETR's resizing and multiscale settings unchanged.
     - `"letterbox"` fits the longest edge to the resolution and centers the image on a square canvas.
     - `"rectangular"` fits the same content and pads each dimension to a multiple of the patch size times the number of windows. RF-DETR masks additional padding when a batch mixes shapes. For RF-DETR Small at 3008, a 16∶9 frame occupies 3008 × 1692 pixels on a 3008 × 1696 canvas. Mixing landscape and portrait frames can bring the batch back to a square.
 
-    Both opt-in modes use CPU transforms, disable native multiscale and scale jitter, and reject conflicting settings. The model can still train on a GPU. Custom transforms can still change proportions, so use `keep_ratio=True` for uniform affine scaling. Previews and validation use the same resizing as training.
+    RF-DETR 1.14 resizes directly to a fixed height and width when given a pair. Its proportional pipeline caps the long edge at 1333 pixels. Dataset-fixer uses RF-DETR’s resize transform with per-image dimensions and centers the result on a padded canvas to preserve your requested long edge. Both opt-in modes use CPU transforms, disable native multiscale and scale jitter, and reject conflicting settings. The model can still train on a GPU. Custom transforms can still change proportions, so use `keep_ratio=True` for uniform affine scaling. Previews and validation use the same resizing as training.
 
     Use `weights=` and specify the desired mode when changing geometry. Full-state `resume=` restores the saved mode. Dataset-fixer reads the mode from the checkpoint during prediction and maps boxes back to source coordinates. Rectangular prediction uses the dynamic PyTorch model because optimized RF-DETR predictors require a fixed shape. On CUDA and supported Apple Metal (MPS) builds, rectangular prediction uses FP16 autocast for eligible operations and keeps model weights in FP32. CPU prediction stays in FP32. To use FP32 on Metal, pass `settings={"mps_autocast": False}` to `df.Model(..., device="mps")` or to an individual `model.predict(...)` call. The two precision settings use separate prediction caches. External inference clients must reproduce the preprocessing and box mapping themselves.
+
+    On RF-DETR 1.14, fresh CUDA detection runs default to `"uint8_transfer": True` in backend options. This sends one byte per image channel value instead of four and lets RF-DETR normalize on the device. Float-producing transforms can remove the saving. Set it to `False` to normalize on the CPU. Resuming keeps the checkpoint setting.
+
+    Full-step CUDA graphs remain opt-in. Set `"model": {"full_step_cuda_graph": True}` with `"multi_scale": False` for eligible fixed-square detection runs on one Linux NVIDIA GPU with Triton and one batch per optimizer step. RF-DETR checks eligibility at startup and falls back to ordinary training for rectangular inputs.
 
     For a longer run, add `"lr_scheduler": "cosine"` and `"lr_scheduler_kwargs": {"min_factor": 0.05}` to the training example's [options](/api/trainingconfig/#backend_options). This lowers the learning rate toward 5% of its starting value. The same settings work with RF-DETR 1.8.3 and 1.13.2.
 

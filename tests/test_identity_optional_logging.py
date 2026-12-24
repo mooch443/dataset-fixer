@@ -6,6 +6,7 @@ import pytest
 
 from dataset_fixer import id, TrainingConfig, TrainingSession, WandbConfig
 from dataset_fixer.training.config import ModelTypes
+from dataset_fixer.training.selection import Selection
 from dataset_fixer.training.session import TrainingResult
 from test_identity import identity_data
 
@@ -54,7 +55,7 @@ def test_failed_logger_initialization_still_registers_local_training(identity_da
     monkeypatch.setattr(wandb, 'run', None)
     monkeypatch.setattr(wandb, 'init', unavailable)
     session = TrainingSession(wandb=WandbConfig(project='test'), disconnect='after_safe')
-    result = session._register(identity_data, SimpleNamespace(family=ModelTypes.ID, name='resnet18', task='id'),
+    result = session._register(identity_data, Selection(ModelTypes.ID, 'id', 'resnet18'),
                                TrainingConfig(output_dir=tmp_path/'local'))
     assert result.wandb_run is None
     assert session.results == [result]

@@ -165,8 +165,12 @@ def test_startup_previews_with_repeated_hard_samples(mode, detect_dataset, tmp_p
     Image.new("RGB", (40, 30), "green").save(crop)
     extras = [dict(image=frame, label=None, xyxy=[8, 6, 32, 24]),
               dict(image=crop, label=None, xyxy=[8, 6, 32, 24], source_wh=[160, 120], crop_xyxy=[10, 5, 50, 35])]
+    from rfdetr.config import TrainConfig
+    options = dict(resize_mode=mode, multi_scale=False, scale_jitter=False)
+    if "uint8_transfer" in TrainConfig.model_fields:
+        options["uint8_transfer"] = True
     cfg = df.TrainingConfig(extra_samples=extras, extra_repeats=3, augmentation_samples=3,
-                            resolution=288, workers=0, backend_options={"resize_mode": mode, "multi_scale": False, "scale_jitter": False})
+                            resolution=288, workers=0, backend_options=options)
     label = tmp_path / "animal.txt"
     label.write_text("1 0.1 0.1 0.1 0.1\n")
     extras[1]["label"] = label
@@ -181,6 +185,19 @@ def test_startup_previews_with_repeated_hard_samples(mode, detect_dataset, tmp_p
             grid.verify()
     assert result.prepared is prepared and prepared.split_statistics["train"]["images"] == 10
     assert len(result._hard_negatives[0]) == 6 and len(ds._samples) == 6
+    if options.get("uint8_transfer"):
+        import torch
+        from dataset_fixer.training.backends import rfdetr_configs, rfdetr_train_config, rfdetr_data_module
+        variant, mc, opts = rfdetr_configs(result.selection, cfg, prepared, [A.HorizontalFlip(p=1)])
+        tc = rfdetr_train_config(variant, dataset_dir=str(prepared.location), dataset_file="yolo", **opts)
+        data = rfdetr_data_module(mc, tc, result._hard_negatives)
+        data.setup("fit")
+        items = [data._dataset_train[i] for i in range(10)]
+        assert all(image.dtype == torch.uint8 for image, _ in items)
+        batch = data._collate_fn(items)
+        assert batch[0].tensors.dtype == torch.uint8
+        images, targets = data.transfer_batch_to_device(batch, torch.device("cpu"), 0)
+        assert images.tensors.dtype == torch.float32 and len(targets) == 10
 
 
 def test_labeled_composite_geometry_and_validation(prepare, tmp_path):

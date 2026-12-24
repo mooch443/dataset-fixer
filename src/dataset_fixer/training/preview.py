@@ -151,6 +151,8 @@ def _rf_preview_dataset(result, prepared, augmentations):
 
 def _rf_pixels(image):
     pixels = image.numpy().transpose(1, 2, 0)
+    if pixels.dtype == np.uint8:
+        return pixels
     return np.clip((pixels * [0.229, 0.224, 0.225] + [0.485, 0.456, 0.406]) * 255, 0, 255).astype(np.uint8)
 
 

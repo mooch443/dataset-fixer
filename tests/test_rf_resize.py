@@ -175,3 +175,45 @@ def test_mps_autocast_unavailable(monkeypatch):
     assert not mps_autocast_enabled(False)
     with pytest.raises(ValueError, match="does not support"):
         mps_autocast_enabled(True)
+
+
+def test_byte_transfer_and_preview(tmp_path):
+    from dataclasses import replace
+    import rfdetr
+    from dataset_fixer.training.preview import _rf_pixels
+    run = setup_run(tmp_path, "rectangular")
+    cfg = replace(run.config, device="cuda:0")
+    _, mc, opts = rfdetr_configs(run.selection, cfg, run.prepared, {})
+    if "uint8_transfer" not in rfdetr.config.TrainConfig.model_fields:
+        assert "uint8_transfer" not in opts
+        return
+    assert opts["uint8_transfer"] is True
+    cfg = replace(cfg, backend_options={**cfg.backend_options, "uint8_transfer": False})
+    assert rfdetr_configs(run.selection, cfg, run.prepared, {})[2]["uint8_transfer"] is False
+    variant, mc, opts = rfdetr_configs(run.selection, run.config, run.prepared, {})
+    samples = []
+    for enabled in (False, True):
+        tc = rfdetr_train_config(variant, dataset_dir=str(run.prepared.location), dataset_file="yolo",
+                                 **{**opts, "uint8_transfer": enabled})
+        data = rfdetr_data_module(mc, tc)
+        data.setup("fit")
+        item = data._dataset_train[0]
+        if enabled:
+            assert item[0].dtype == torch.uint8
+            np.testing.assert_array_equal(_rf_pixels(item[0]), item[0].permute(1, 2, 0).numpy())
+        batch = data._collate_fn([item])
+        samples.append(data.transfer_batch_to_device(batch, torch.device("cpu"), 0)[0].tensors)
+    torch.testing.assert_close(*samples, atol=1e-6, rtol=1e-5)
+
+
+def test_native_long_edge_above_coco_cap(tmp_path):
+    run = setup_run(tmp_path, "rectangular")
+    from dataclasses import replace
+    variant, mc, opts = rfdetr_configs(run.selection, replace(run.config, resolution=3008), run.prepared, {})
+    tc = rfdetr_train_config(variant, dataset_dir=str(run.prepared.location), dataset_file="yolo", **opts)
+    data = rfdetr_data_module(mc, tc)
+    data.setup("fit")
+    for ds in (data._dataset_train, data._dataset_val):
+        image, target = ds[0]
+        assert image.shape == (3, 1696, 3008)
+        assert target["boxes"][0].tolist() == pytest.approx([.5, .5, .25, .25*1692/1696])
