@@ -1425,3 +1425,42 @@ def test_backend_options_must_be_a_mapping():
         df.TrainingConfig(backend_options=({"lr_scheduler": "cosine"},))
     with pytest.raises(TypeError, match="backend_options.*list"):
         df.TrainingConfig(backend_options=[])
+
+
+def test_small_to_medium_detection_transfer(tmp_path):
+    import rfdetr
+    data = df.Dataset.open(make_yolo_dataset(tmp_path / "animals", task="detect"), progress=False)
+    path = tmp_path / "small.pth"
+    model = rfdetr.RFDETRSmall._model_config_class(resolution=3008, num_classes=2).model_dump()
+    torch.save({"model_name": "RFDETRSmall", "model_config": model, "optimizer_states": [{}]}, path)
+    config = df.TrainingConfig(resolution=3840)
+    for source in (path, df.Model(path)):
+        selection = select(data, weights=source, s="m", config=config)
+        assert selection.name == "RFDETRMedium" and selection.transfer_small_to_medium
+        assert selection.weights == path and selection.resume is None
+        variant, mc, _ = rfdetr_configs(selection, config, SimpleNamespace(data_yaml=data.location / "data.yaml"), None)
+        assert variant is rfdetr.RFDETRMedium
+        assert (mc.dec_layers, mc.resolution, mc.positional_encoding_size) == (4, 3840, 240)
+        assert select(data, weights=source).name == "RFDETRSmall"
+        with pytest.raises(ValueError, match="architecture"):
+            select(data, weights=source, s="n")
+    with pytest.raises(ValueError, match="architecture"):
+        select(data, resume=path, s="m")
+
+
+def test_small_to_medium_decoder_copies_only_last_layer():
+    from dataset_fixer.training.backends import _extend_small_decoder
+    model = torch.nn.Module()
+    model.transformer = torch.nn.Module()
+    model.transformer.decoder = torch.nn.Module()
+    layers = model.transformer.decoder.layers = torch.nn.ModuleList(torch.nn.Linear(2, 2) for _ in range(4))
+    state = {k: v.clone() for k, v in model.state_dict().items() if ".layers.3." not in k}
+    model.register_load_state_dict_pre_hook(_extend_small_decoder)
+    model.load_state_dict(state, strict=True)
+    for left, right in zip(layers[2].parameters(), layers[3].parameters()):
+        assert torch.equal(left, right) and left.data_ptr() != right.data_ptr()
+    with pytest.raises(ValueError, match="fourth decoder"):
+        model.load_state_dict(model.state_dict())
+    del state["transformer.decoder.layers.2.weight"]
+    with pytest.raises(RuntimeError, match="Missing key"):
+        model.load_state_dict(state, strict=True)

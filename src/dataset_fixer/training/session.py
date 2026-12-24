@@ -561,7 +561,7 @@ class TrainingSession(Printable):
             dataset: Validated Dataset, identity Protocol or a source accepted by Dataset.open().
             type: Native model family; inferred from weights, otherwise YOLO.
             version: Installed YOLO architecture generation, or nnU-Net version 2.
-            s: Installed native model size/variant selector.
+            s: Native model size. With RF-DETR Small detection weights, use ``s="m"`` to initialize Medium.
             model_type: Explicit task override; None infers validated annotations.
             weights: Local or ``gdrive:`` checkpoint, model bundle, W&B run, or
                 Model initializing a fresh optimizer.

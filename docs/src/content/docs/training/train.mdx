@@ -119,6 +119,8 @@ For a YOLO or RF-DETR model, put the updated training and validation splits in `
 
 To start from different [weights](/api/trainingsession/#train-weights), replace `"animals-model.zip"` in [`df.Model()`](/api/model/#init-source) with a local checkpoint (`"best.pt"`), a [mounted Drive file](/integrations/wandb/#google-drive-backups) (`"gdrive:models/animals-model.zip"`) or a [W&B run](/integrations/wandb/#load-a-run) (`"wandb:team/project/run123"`).
 
+For an RF-DETR Small detector, use `session.train(dataset, weights=base, s="m", config=tuning)` to initialize Medium. The new fourth decoder layer starts with a copy of the third layer and trains independently. The [resolution](/api/trainingconfig/#resolution) setting controls resizing of the positional embeddings. Omit `s` to keep Small. Recovery with `resume` requires the original architecture.
+
 ### Reuse a TrainingResult
 
 If you still have the [`TrainingResult`](/api/trainingresult/) from a previous call, use its [`bundle`](/api/trainingresult/#bundle) and pass [`result.bundle.path`](/api/bundle/bundle/#path) directly. **Copy complete script** runs both training sessions in a new folder.

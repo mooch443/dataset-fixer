@@ -222,6 +222,11 @@ def rfdetr_configs(selection, config, prepared, augmentations):
         metadata = checkpoint_metadata(selection.weights or selection.resume)
         variant = getattr(rfdetr, metadata["model_name"])
         model_values = dict(metadata["model_config"])
+        if selection.transfer_small_to_medium:
+            if metadata["model_name"] != "RFDETRSmall" or model_values.get("dec_layers") != 3:
+                raise ValueError("Expected RFDETRSmall weights with three decoder layers")
+            variant = rfdetr.RFDETRMedium
+            model_values["dec_layers"] = 4
         model_values.update(resolution_overrides(model_values, config.resolution))
         model_values["pretrain_weights"] = str(selection.weights or selection.resume)
     else:
@@ -364,6 +369,16 @@ def rfdetr_data_module(model_config, train_config, hard_negatives=None):
     return NativeData(model_config, train_config)
 
 
+def _extend_small_decoder(module, state, prefix, *args):
+    """Populate only Medium's additional block before the native strict load check."""
+    source = prefix + "transformer.decoder.layers.2."
+    target = prefix + "transformer.decoder.layers.3."
+    if any(key.startswith(target) for key in state):
+        raise ValueError("Small checkpoint already contains a fourth decoder layer")
+    # load_state_dict copies into independent parameters in the destination model.
+    state.update({target + key[len(source):]: value for key, value in state.items() if key.startswith(source)})
+
+
 def train_rfdetr(result, prepared, augmentations):
     from rfdetr import RFDETRModelModule, build_trainer
     from rfdetr.models.weights import load_pretrain_weights
@@ -388,7 +403,12 @@ def train_rfdetr(result, prepared, augmentations):
                            training=tc.model_dump(mode="json"))
     # Download through the native resolver without allocating an inference model.
     RFDETR.maybe_download_pretrain_weights(SimpleNamespace(model_config=mc))
-    module = RFDETRModelModule(mc, tc)
+    transfer = result.selection.transfer_small_to_medium
+    if transfer:
+        # Defer initialization until the decoder hook is installed. No intermediate checkpoint.
+        module = RFDETRModelModule(mc.model_copy(update={"pretrain_weights": None}), tc, load_encoder_weights=False)
+    else:
+        module = RFDETRModelModule(mc, tc)
     module.strict_loading = True
     if result.selection.weights:
         # Native pose initialization resets Gaussian parameters. Reload through
@@ -396,11 +416,14 @@ def train_rfdetr(result, prepared, augmentations):
         def require_all_weights(model, incompatible):
             if incompatible.missing_keys or incompatible.unexpected_keys:
                 raise ValueError(f"Trained RF-DETR layers are incompatible: {incompatible}")
+        decoder = module.model.register_load_state_dict_pre_hook(_extend_small_decoder) if transfer else None
         handle = module.model.register_load_state_dict_post_hook(require_all_weights)
         try:
             load_pretrain_weights(module.model, mc)
         finally:
             handle.remove()
+            if decoder is not None:
+                decoder.remove()
     data = rfdetr_data_module(mc, tc, getattr(result, "_hard_negatives", None))
     trainer = build_trainer(tc, mc, **trainer_options)
     if trainer_factory is not None:
