@@ -25,6 +25,10 @@ The [project](/api/wandbconfig/#project) is `dataset-fixer-demo` and the [displa
 
 To publish a run, [sign in to W&B](https://docs.wandb.ai/models/ref/cli/wandb-login). In the [training script](/training/train/#fit-the-model), define `tracking` and `backups` as above and use [`TrainingSession(wandb=tracking, checkpointing=backups)`](/api/trainingsession/#init-wandb) around `session.train()`. Use [`WandbConfig(run=run)`](/api/wandbconfig/#run) if you already have an active run.
 
+RF-DETR writes resolved model and training settings to the run configuration at startup, including schedules restored by `resume=`. Filter runs by `rfdetr_variant`, `freeze_encoder`, `trainable_encoder_blocks` and the configured `extra_positive_fraction` and `extra_negative_fraction`. The checkpoint path from `pretrain_weights` is excluded.
+
+For example, `freeze_encoder=10` and `trainable_encoder_blocks=3` means the last three blocks start training in epoch 11. The block field shows `all` for unrestricted training and `0` for a permanently frozen encoder. Plot `train/encoder_frozen` (1 while frozen) and `train/encoder_trainable_params` to verify the transition. The configured `lr_encoder` can stay nonzero throughout.
+
 When training starts, the framework tags the run with the device the trainer selected, including automatic selection. Apple MPS uses `metal`, NVIDIA CUDA uses `cuda`, and CPU uses `cpu`. Resuming on a different device replaces the previous device tag and preserves other tags.
 
 For RF-DETR, look for `RF-DETR epoch 1/20 complete` in the W&B console on a 20-epoch run. Each completed epoch prints its available scores and losses, even when the notebook progress bar only appears in Colab.

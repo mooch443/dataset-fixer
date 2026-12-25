@@ -142,3 +142,32 @@ def test_nnunet_gets_the_same_scalar_imgsz_alias_as_yolo() -> None:
     assert run.config["initial_lr"] == 0.01
     assert run.config["weight_decay"] == 3e-5
     assert run.config["trainer"] == "nnUNetTrainer_184epochs"
+
+
+def test_rfdetr_reports_resolved_encoder_settings_and_sampling():
+    for native, plan, freeze, blocks in [
+        (False, {}, False, "all"),
+        (True, {}, True, 0),
+        (False, {"freeze_encoder": 1, "trainable_encoder_blocks": None}, 1, "all"),
+        (False, {"freeze_encoder": 10, "trainable_encoder_blocks": 3}, 10, 3),
+        (False, {"freeze_encoder": False, "trainable_encoder_blocks": 3}, False, 3),
+    ]:
+        run = SimpleNamespace(config=_RunConfig())
+        config = Config(
+            name="experiment", framework="rfdetr", task="detect", geometry={}, dataset={},
+            model={"model_name": "RFDETRMedium", "encoder_schedule": plan,
+                   "model_config": {"freeze_encoder": native, "pretrain_weights": "/private/model.pth",
+                                    "model_name": "native", "num_queries": 300},
+                   "extra_sampling": {"extra_positive_fraction": .1, "extra_negative_fraction": .1}},
+            training={"lr_encoder": 5e-6},
+        )
+        configure(run, config)
+        assert run.config["freeze_encoder"] == freeze
+        assert type(run.config["freeze_encoder"]) is type(freeze)
+        assert run.config["trainable_encoder_blocks"] == blocks
+        assert run.config["model_name"] == "experiment"
+        assert run.config["rfdetr_variant"] == "RFDETRMedium"
+        assert run.config["num_queries"] == 300
+        assert run.config["lr_encoder"] == 5e-6
+        assert run.config["extra_positive_fraction"] == run.config["extra_negative_fraction"] == .1
+        assert "pretrain_weights" not in run.config

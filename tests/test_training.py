@@ -988,6 +988,11 @@ def test_real_lightning_adapter_keeps_resumable_current_epoch(pose, tmp_path, mo
                                   every_n_epochs=10 if detect else 1, backup_dir=tmp_path / "drive" if detect else None)
     backups = []
     def observe(event):
+        if event.name == "train_start":
+            assert run.config["freeze_encoder"] is False
+            assert run.config["trainable_encoder_blocks"] == "all"
+            assert run.config["resolution"] == 96
+            assert run.config["extra_samples_enabled"] is False
         if detect and event.name == "epoch_end":
             assert len(list(cfg.output_dir.glob("snapshots/*/last.ckpt"))) == 1
         if detect and event.name in ("epoch_end", "train_end"):

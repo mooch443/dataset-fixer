@@ -200,6 +200,20 @@ def _values(config: Config | Mapping[str, Any]) -> tuple[dict[str, Any], list[st
             **_split_image_values(dataset),
             **dict(config.training),
         }
+        if config.framework == "rfdetr" and config.model.get("model_config"):
+            model = config.model["model_config"]
+            # The Lightning schedule overrides the native boolean, including on resume.
+            plan = config.model.get("encoder_schedule") or {}
+            freeze = plan.get("freeze_encoder", model.get("freeze_encoder", False))
+            for key, value in model.items():
+                if key not in {"pretrain_weights", "model_name"}:
+                    values.setdefault(key, value)
+            values.update(config.model.get("extra_sampling", {}))
+            values.update(
+                rfdetr_variant=config.model.get("model_name"),
+                freeze_encoder=freeze,
+                trainable_encoder_blocks=plan.get("trainable_encoder_blocks") or (0 if freeze is True else "all"),
+            )
     else:
         values = dict(config)
         if not values.get("dataset_source"):

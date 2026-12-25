@@ -470,6 +470,12 @@ def train_rfdetr(result, prepared, augmentations):
     for callback in native_callbacks:
         if isinstance(callback, EncoderSchedule):
             result.metadata["encoder_schedule"] = callback.plan
+    result.metadata["extra_sampling"] = {
+        "extra_samples_enabled": result.config.extra_samples is not None,
+        "extra_repeats": result.config.extra_repeats,
+        "extra_positive_fraction": result.config.extra_positive_fraction,
+        "extra_negative_fraction": result.config.extra_negative_fraction,
+    }
     # Download through the native resolver without allocating an inference model.
     RFDETR.maybe_download_pretrain_weights(SimpleNamespace(model_config=mc))
     transfer = result.selection.transfer_small_to_medium
@@ -569,6 +575,10 @@ def train_rfdetr(result, prepared, augmentations):
 
         def on_train_start(self, trainer, pl_module):
             if trainer.is_global_zero:
+                from ..wandb import _optional_logging, configure
+                with _optional_logging(result.wandb_run) as run:
+                    if run is not None:
+                        configure(run, result._report_config(result.metadata, {}))
                 result._emit("train_start", trainer=trainer)
 
         def on_train_epoch_end(self, trainer, pl_module):
@@ -595,6 +605,11 @@ def train_rfdetr(result, prepared, augmentations):
                 best = _existing(root / ("checkpoint_best_ema.pth" if use_ema else "checkpoint_best_regular.pth"))
             best = best or _existing(root / "checkpoint_best_regular.pth")
             metrics = {k: float(v) for k, v in trainer.callback_metrics.items() if hasattr(v, "numel") and v.numel() == 1}
+            backbone = getattr(trainer.lightning_module.model, "backbone", None)
+            if backbone is not None and hasattr(backbone[0], "encoder"):
+                encoder = backbone[0].encoder
+                count = sum(p.numel() for p in encoder.parameters() if p.requires_grad)
+                metrics.update({"train/encoder_trainable_params": count, "train/encoder_frozen": int(count == 0)})
             metric = {"pose": "val/keypoint_map_50_95", "segment": "val/segm_mAP_50_95", "detect": "val/mAP_50_95"}[result.selection.task]
             epoch = max(0, trainer.current_epoch - int(final))
             result._capture(trainer, Checkpoints(best, _existing(root / "last.ckpt"), epoch, metric,

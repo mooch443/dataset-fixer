@@ -445,6 +445,13 @@ class TrainingResult(Printable):
                 run.summary.update({"session_failed": True, "failure_type": type(error).__name__,
                     "failure_message": str(error)[:1000] or type(error).__name__, "failure_report": "failure.txt"})
 
+    def _report_config(self, model_meta, files):
+        return Config(name=self.output_dir.name, framework=self.selection.family.value, task=self.selection.task,
+            geometry=Geometry.create(input_size=self.metadata.get("resolution", self.config.resolution)),
+            dataset=self.prepared or {"dataset_source": self.dataset._source_name, "classes": dataset_schema(self.dataset)["classes"]},
+            model=model_meta, training={**self.metadata.get("training", {}), **{k: v for k, v in {"epochs": self.config.epochs, "batch_size": self.config.batch_size, "seed": self.config.seed}.items() if v is not None}},
+            run={"id": getattr(self.wandb_run, "id", None)}, files=files)
+
     def _bundle_inputs(self, *, resumable=True, recovery_only=False):
         has_checkpoint = self.best_weights is not None or self.resumable_checkpoint is not None
         files = {**self.auxiliary_files, "training.json": self.output_dir / "training.json"}
@@ -478,11 +485,7 @@ class TrainingResult(Printable):
             files[f"weights/{target.name}"] = target
             model_meta.update(best_f1_checkpoint=target.name, best_f1_epoch=self.best_f1.selected_epoch,
                               best_f1_value=self.best_f1.selection_value)
-        bundle_config = Config(name=self.output_dir.name, framework=self.selection.family.value, task=self.selection.task,
-            geometry=Geometry.create(input_size=self.metadata.get("resolution", self.config.resolution)),
-            dataset=self.prepared or {"dataset_source": self.dataset._source_name, "classes": dataset_schema(self.dataset)["classes"]},
-            model=model_meta, training={**self.metadata.get("training", {}), **{k: v for k, v in {"epochs": self.config.epochs, "batch_size": self.config.batch_size, "seed": self.config.seed}.items() if v is not None}},
-            run={"id": getattr(self.wandb_run, "id", None)}, files=files)
+        bundle_config = self._report_config(model_meta, files)
         outcome = Outcome(checkpoint=outcome_path, metrics=self.metrics, selected_epoch=self.best_epoch,
                           selection_metric=self.checkpoints.metric, selection_value=self.checkpoints.value)
         return bundle_config, outcome
