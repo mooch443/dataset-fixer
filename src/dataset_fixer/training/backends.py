@@ -33,15 +33,15 @@ def prepare_data(result):
         from .extras import training_view
         if selection.family not in {ModelTypes.RFDETR, ModelTypes.YOLO}:
             raise ValueError("extra_samples requires YOLO or RF-DETR detection")
-        dataset, negatives, extra_names = training_view(
+        dataset, targets, extra_names = training_view(
             dataset, config, flat=selection.family == ModelTypes.RFDETR)
         if extra_names and (config.extra_positive_fraction is not None or config.extra_negative_fraction is not None):
             from .extras import EpochMix
             result._extra_mix = EpochMix(extra_names, config)
-        if negatives:
+        if targets:
             if selection.family != ModelTypes.RFDETR or config.backend_options.get("augmentation_backend", "cpu") != "cpu":
-                raise ValueError("Tracked hard negatives require RF-DETR detection with CPU augmentations")
-            result._hard_negatives = (negatives, set(extra_names))
+                raise ValueError("Tracked hard samples require RF-DETR detection with CPU augmentations")
+            result._hard_targets = (targets, set(extra_names))
     if selection.family == ModelTypes.ID:
         return None  # Identity samples already have lazy source references.
     kind = Kind.YOLO_SEM if selection.task == "semantic_segment" else Kind.YOLO
@@ -362,7 +362,7 @@ def rfdetr_train_config(variant, **values):
     return variant._train_config_class(**values)
 
 
-def rfdetr_data_module(model_config, train_config, hard_negatives=None, mix=None):
+def rfdetr_data_module(model_config, train_config, hard_targets=None, mix=None):
     """Adapt RF-DETR's private COCO evaluation input without changing source data."""
     from copy import copy
     from rfdetr import RFDETRDataModule
@@ -404,10 +404,10 @@ def rfdetr_data_module(model_config, train_config, hard_negatives=None, mix=None
                 native.coco = corrected
 
             native = getattr(self, "_dataset_train", None)
-            if native is not None and hard_negatives:
-                from .composite import HardNegativeTransform
-                if not isinstance(native._transforms, HardNegativeTransform):
-                    native._transforms = HardNegativeTransform(native, *hard_negatives)
+            if native is not None and hard_targets:
+                from .composite import TrackedTransform
+                if not isinstance(native._transforms, TrackedTransform):
+                    native._transforms = TrackedTransform(native, *hard_targets)
 
     return NativeData(model_config, train_config)
 
@@ -467,7 +467,7 @@ def train_rfdetr(result, prepared, augmentations):
             handle.remove()
             if decoder is not None:
                 decoder.remove()
-    data = rfdetr_data_module(mc, tc, getattr(result, "_hard_negatives", None),
+    data = rfdetr_data_module(mc, tc, getattr(result, "_hard_targets", None),
                               getattr(result, "_extra_mix", None))
     trainer = build_trainer(tc, mc, **trainer_options)
     if trainer_factory is not None:

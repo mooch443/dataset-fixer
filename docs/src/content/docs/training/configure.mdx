@@ -165,6 +165,17 @@ The sampler shuffles each pool every epoch and uses every member before repeatin
 
 Leave `extra_repeats` at 1 when using fractions. Fractions must be nonnegative and total less than 1. Once either fraction is set, the other defaults to zero. Omit both to use fixed repeats.
 
+### Retain a hard positive through augmentation
+
+For RF-DETR detection with CPU augmentations, use a manifest entry such as
+`{"image":"a.jpg","label":"a.txt","target_index":2}`. This selects the third
+nonempty YOLO row. Update the index if you reorder the labels. Training retries
+the transform if that animal disappears, even when another animal of the same
+class survives. After 32 unsuccessful attempts training fails with the filename.
+The selected box keeps its original class and appears only once. The separate
+`hard_positives.png` preview highlights it in green. Omit `target_index` for
+ordinary labeled extras without this guarantee.
+
 ### Scale-preserving hard negatives
 
 For RF-DETR detection with CPU augmentations, an extra record can track a false detection through training. Provide an `xyxy` rectangle in image pixels for the false detection. Use a null label only for a verified background. Otherwise supply the YOLO file containing every real object, for example `{"image":"shore.png","label":"shore.txt","xyxy":[10,20,60,55]}`. Do not label the false detection as an object. For example, a JSON list can contain `{"image":"branch.png","label":null,"xyxy":[10,20,60,55],"source_wh":[1920,1080],"crop_xyxy":[100,200,580,470]}`. This example needs a 480 × 270 PNG taken from the specified rectangle of a 1920 × 1080 frame. Omit both `source_wh` and `crop_xyxy` for a full frame.

@@ -51,7 +51,7 @@ def _pairs(source):
     for pair in source:
         metadata = None
         if isinstance(pair, Mapping) and set(pair) in (
-            {"image", "label", "xyxy"}, {"image", "label", "xyxy", "source_wh", "crop_xyxy"}
+            {"image", "label", "target_index"}, {"image", "label", "xyxy"}, {"image", "label", "xyxy", "source_wh", "crop_xyxy"}
         ):
             metadata = pair
             pair = (pair["image"], pair["label"])
@@ -74,7 +74,7 @@ def training_view(dataset, config, *, flat):
         raise ValueError("extra_samples requires object detection")
     held = {sha256_file(s.image_path) for s in dataset._samples if s.split != "train"}
     extras = []
-    negatives = {}
+    tracked = {}
     kinds = []
     for group, (image, label, metadata) in ((g, p) for g, src in sources for p in _pairs(src)):
         if image.suffix.lower() not in IMAGE_SUFFIXES:
@@ -83,9 +83,6 @@ def training_view(dataset, config, *, flat):
         if digest in held:
             raise ValueError(f"Extra sample duplicates a held-out image: {image}")
         width, height = _image_size(image)
-        if metadata:
-            from .composite import Negative
-            negatives[len(extras)] = Negative.parse(metadata, width, height)
         rows = [] if label is None else label.read_text(encoding="utf-8").splitlines()
         try:
             boxes = [_parse_yolo_line(line, Task.DETECT, dataset._metadata, width, height)
@@ -93,8 +90,12 @@ def training_view(dataset, config, *, flat):
         except ValueError as exc:
             raise ValueError(f"Invalid extra label {label}: {exc}") from exc
         if metadata:
-            negatives[len(extras)].validate_labels(boxes, width, height)
-        positive = bool(boxes) and not metadata
+            from .composite import TrackedTarget
+            spec = TrackedTarget.parse(metadata, width, height, boxes)
+            if group == "negative" and spec.class_id is not None:
+                raise ValueError("A target_index cannot belong to a negative source")
+            tracked[len(extras)] = spec
+        positive = bool(boxes) and (not metadata or "target_index" in metadata)
         if group == "positive" and not positive:
             raise ValueError("Positive extras require real labels and no background target")
         kinds.append("negative" if group == "negative" or not positive else "positive")
@@ -121,8 +122,8 @@ def training_view(dataset, config, *, flat):
             view._samples.append(replace(sample, relative_path=name.with_suffix(sample.image_path.suffix.lower())))
             filename = _yolo_relative_path(view._samples[-1], flat=flat).name
             extra_names[filename] = kinds[index]
-            if index in negatives:
-                targets[filename] = negatives[index]
+            if index in tracked:
+                targets[filename] = tracked[index]
     return view, targets, extra_names
 
 

@@ -46,7 +46,9 @@ class TrainingConfig(Printable):
             or a mapping of images and labels directories. To separate pools,
             map positive and negative to individual sources. Use an empty label
             file or an explicit null label for a verified background image.
-            RF-DETR CPU detection also accepts records with image, label and xyxy
+            For RF-DETR detection with CPU augmentation, add target_index
+            to a labeled record to retain that zero-based YOLO annotation
+            during augmentation. Alternatively supply image, label and xyxy
             (background target pixels). Label all real objects in the image. Add source_wh and crop_xyxy together
             to blend a crop onto a random annotated training image at source scale.
         extra_repeats: Copies of each extra per training epoch, default one.

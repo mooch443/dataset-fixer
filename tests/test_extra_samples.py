@@ -71,10 +71,10 @@ def test_reject_accidental_negatives(prepare, tmp_path, detect_dataset):
 
 
 @pytest.mark.parametrize("labeled", [False, True])
-def test_native_hard_negatives(detect_dataset, tmp_path, monkeypatch, labeled):
+def test_native_hard_targets(detect_dataset, tmp_path, monkeypatch, labeled):
     from rfdetr.config import RFDETRSmallConfig, TrainConfig
     from dataset_fixer.training.backends import rfdetr_data_module
-    from dataset_fixer.training.composite import HardNegativeTransform
+    from dataset_fixer.training.composite import TrackedTransform
 
     monkeypatch.setattr("dataset_fixer.convert.cache_root", lambda: tmp_path / "cache")
     ds = df.Dataset.open(detect_dataset, progress=False)
@@ -95,16 +95,16 @@ def test_native_hard_negatives(detect_dataset, tmp_path, monkeypatch, labeled):
     mc = RFDETRSmallConfig(resolution=96, num_classes=2)
     tc = TrainConfig(dataset_dir=str(prepared.location), dataset_file="yolo", num_workers=0,
                      batch_size=2, multi_scale=False, scale_jitter=False, aug_config={"HorizontalFlip": {"p": 1.0}})
-    data = rfdetr_data_module(mc, tc, result._hard_negatives)
+    data = rfdetr_data_module(mc, tc, result._hard_targets)
     data.setup("fit")
     data.setup("fit")
     train = data._dataset_train
     wrapper = train._transforms
-    assert isinstance(wrapper, HardNegativeTransform)
-    assert len(wrapper.negatives) == 6 and len(wrapper.backgrounds) == 4
-    assert not isinstance(data._dataset_val._transforms, HardNegativeTransform)
+    assert isinstance(wrapper, TrackedTransform)
+    assert len(wrapper.targets) == 6 and len(wrapper.backgrounds) == 4
+    assert not isinstance(data._dataset_val._transforms, TrackedTransform)
     assert len(data._dataset_val) == 2
-    for key, spec in wrapper.negatives.items():
+    for key, spec in wrapper.targets.items():
         pixels, target = train[train.ids.index(key)]
         assert pixels.shape == (3, 96, 96)
         assert target["image_id"].item() == key
@@ -184,13 +184,13 @@ def test_startup_previews_with_repeated_hard_samples(mode, detect_dataset, tmp_p
         with Image.open(result.auxiliary_files[key + ".png"]) as grid:
             grid.verify()
     assert result.prepared is prepared and prepared.split_statistics["train"]["images"] == 10
-    assert len(result._hard_negatives[0]) == 6 and len(ds._samples) == 6
+    assert len(result._hard_targets[0]) == 6 and len(ds._samples) == 6
     if options.get("uint8_transfer"):
         import torch
         from dataset_fixer.training.backends import rfdetr_configs, rfdetr_train_config, rfdetr_data_module
         variant, mc, opts = rfdetr_configs(result.selection, cfg, prepared, [A.HorizontalFlip(p=1)])
         tc = rfdetr_train_config(variant, dataset_dir=str(prepared.location), dataset_file="yolo", **opts)
-        data = rfdetr_data_module(mc, tc, result._hard_negatives)
+        data = rfdetr_data_module(mc, tc, result._hard_targets)
         data.setup("fit")
         items = [data._dataset_train[i] for i in range(10)]
         assert all(image.dtype == torch.uint8 for image, _ in items)
@@ -287,14 +287,14 @@ def test_fractional_training_loader(tmp_path, detect_dataset, monkeypatch):
         mc = RFDETRSmallConfig(resolution=96, num_classes=2)
         tc = TrainConfig(dataset_dir=str(run.prepared.location), dataset_file="yolo",
                          batch_size=2, num_workers=0, grad_accum_steps=1, multi_scale=False)
-        data = rfdetr_data_module(mc, tc, run._hard_negatives, run._extra_mix)
+        data = rfdetr_data_module(mc, tc, run._hard_targets, run._extra_mix)
         data.setup("fit")
         loader = data.train_dataloader()
         assert len(loader) == 4 and len(data._dataset_val) == 2
         batches = list(loader.batch_sampler)
         names = [data._dataset_train.ids[i] for batch in batches for i in batch]
         assert len(names) == 8 and len(set(names)) == 7
-        assert sum(key in data._dataset_train._transforms.negatives for key in names) == 2
+        assert sum(key in data._dataset_train._transforms.targets for key in names) == 2
     assert len(ds._samples) == 6
 
 
@@ -335,3 +335,43 @@ def test_yolo_fractional_epochs(tmp_path, detect_dataset, monkeypatch):
         assert len(names) == 8 and len(set(names)) == 7
         assert sum(name.startswith("extra-") for name in names) == 4
         assert sum(name.endswith("-3-0.png") for name in names) == 2
+
+
+def test_positive_retains_selected_animal_after_reordering():
+    import torch
+    from dataset_fixer.training.composite import TrackedTarget, TrackedTransform
+
+    attempts = []
+
+    def transform(image, target):
+        attempts.append(target["labels"].tolist())
+        if len(attempts) == 1:  # Only the other shark survived.
+            target["labels"] = target["labels"][1:]
+        return image, target
+
+    ds = SimpleNamespace(ids=[7], coco=SimpleNamespace(imgs={7: {"file_name": "a.jpg"}}),
+                         _transforms=transform)
+    box = (10., 10., 20., 20.)
+    spec = TrackedTarget.parse({"target_index": 1, "image": "a.jpg"}, 50, 50,
+                               [None, SimpleNamespace(bbox=box, class_id=0)])
+    wrapper = TrackedTransform(ds, {"a.jpg": spec}, set())
+    target = dict(image_id=torch.tensor(7), labels=torch.tensor([0, 0]),
+                  boxes=torch.tensor([box, (30., 30., 40., 40.)]))
+    _, out = wrapper(None, target)
+    assert attempts == [[-1, 0], [-1, 0]]
+    assert out["labels"].tolist() == target["labels"].tolist() == [0, 0]
+    assert out["boxes"].equal(target["boxes"])
+    wrapper.transform = lambda image, t: (image, dict(t, labels=t["labels"][1:]))
+    with pytest.raises(ValueError, match="32 attempts"):
+        wrapper(None, target)
+    with pytest.raises(ValueError, match="uniquely"):
+        wrapper(None, dict(target, boxes=torch.tensor([box, box])))
+
+
+@pytest.mark.parametrize("index", [-1, 1, True, None])
+def test_invalid_positive_index(prepare, tmp_path, index):
+    image, label = tmp_path / "animal.png", tmp_path / "animal.txt"
+    Image.new("RGB", (100, 100)).save(image)
+    label.write_text("0 .25 .5 .1 .1\n")
+    with pytest.raises(ValueError, match="target_index"):
+        prepare([dict(image=image, label=label, target_index=index)])

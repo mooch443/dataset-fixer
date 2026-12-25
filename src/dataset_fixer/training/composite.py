@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See ADDITIONAL-TERMS.txt for the terms under section 7.
 
-"""Training-only, scale-preserving hard negatives for native RF-DETR detection."""
+"""Training-only target tracking and scale-preserving negative composites for native RF-DETR detection."""
 from __future__ import annotations
 
 import math
@@ -14,10 +14,11 @@ from pathlib import Path
 
 
 @dataclass(frozen=True)
-class Negative:
+class TrackedTarget:
     box: tuple
     source_wh: tuple | None
     name: str = ""
+    class_id: int | None = None
 
     def validate_labels(self, annotations, width, height):
         bounds = _bounds(self.box, width, height, 1.5)
@@ -25,7 +26,14 @@ class Negative:
             raise ValueError(f"{self.name}: object outside the largest composite patch. Use a labeled full frame.")
 
     @classmethod
-    def parse(cls, row, width, height):
+    def parse(cls, row, width, height, annotations):
+        if "target_index" in row:
+            index = row["target_index"]
+            if type(index) is not int or not 0 <= index < len(annotations):
+                raise ValueError("target_index must select a zero-based nonempty YOLO label row")
+            selected = annotations[index]
+            return cls(selected.bbox, None, Path(row["image"]).name, selected.class_id)
+
         def coords(key, size, kind):
             values = row.get(key)
             if (not isinstance(values, (tuple, list)) or len(values) != size or
@@ -43,7 +51,9 @@ class Negative:
         x, y, r, b = coords("crop_xyxy", 4, (int,))
         if not (0 <= x < r <= w and 0 <= y < b <= h and (r-x, b-y) == (width, height)):
             raise ValueError("crop_xyxy must match the PNG dimensions within source_wh")
-        return cls(box, (w, h), Path(row["image"]).name)
+        spec = cls(box, (w, h), Path(row["image"]).name)
+        spec.validate_labels(annotations, width, height)
+        return spec
 
 
 def _bounds(box, width, height, margin):
@@ -125,30 +135,30 @@ def _paste(image, box, patch, source_wh, boxes, animals=()):
     return None
 
 
-class HardNegativeTransform:
+class TrackedTransform:
     """Wrap the training transform only. No state is shared between worker processes."""
 
-    def __init__(self, dataset, negatives, extra_names):
+    def __init__(self, dataset, targets, extra_names):
         self.raw = copy(dataset)
         self.transform = self.raw._transforms
         self.raw._transforms = None
-        self.negatives = {}
+        self.targets = {}
         self.backgrounds = []
         for index, key in enumerate(dataset.ids):
             name = Path(dataset.coco.imgs[key]["file_name"]).name
-            if name in negatives:
-                self.negatives[key] = negatives[name]
+            if name in targets:
+                self.targets[key] = targets[name]
             elif name not in extra_names and dataset.coco.imgToAnns.get(key):
                 self.backgrounds.append(index)
-        if len(self.negatives) != len(negatives):
-            raise ValueError("RF-DETR did not load all hard negatives")
-        if not self.backgrounds and any(n.source_wh for n in negatives.values()):
-            raise ValueError("Cropped hard negatives need annotated training images")
+        if len(self.targets) != len(targets):
+            raise ValueError("RF-DETR did not load all hard targets")
+        if not self.backgrounds and any(n.source_wh for n in targets.values()):
+            raise ValueError("Cropped hard targets need annotated training images")
 
     def __call__(self, image, target, *, preview=False):
         import torch
 
-        spec = self.negatives.get(target["image_id"].item())
+        spec = self.targets.get(target["image_id"].item())
         if spec is None:
             return self.transform(image, target)
         box = spec.box
@@ -172,20 +182,35 @@ class HardNegativeTransform:
             else:
                 raise ValueError("No unobstructed placement for hard negative on training images")
 
-        # Carry a private marker through the same stochastic geometry as the real boxes.
-        marker = {"boxes": [box], "labels": [-1], "area": [(box[2] - box[0]) * (box[3] - box[1])], "iscrowd": [0]}
+        # Tag the real positive in place. Only background targets need an
+        # additional box. Match after conversion, which can reorder YOLO rows.
+        fields = ("boxes", "labels", "area", "iscrowd")
+        marked = target.copy()
+        if spec.class_id is not None:
+            delta = (target["boxes"] - target["boxes"].new_tensor(box)).abs().amax(dim=1)
+            match = (target["labels"] == spec.class_id) & (delta < 0.05)
+            if match.sum().item() != 1:
+                raise ValueError(f"{spec.name}: cannot uniquely identify hard positive in native labels")
+            marked["labels"] = target["labels"].masked_fill(match, -1)
+        else:
+            area = (box[2] - box[0]) * (box[3] - box[1])
+            for key, value in zip(fields, (box, -1, area, 0)):
+                marked[key] = torch.cat((target[key], target[key].new_tensor([value])))
+
         for _ in range(32):
-            trial = target.copy()
-            for key, value in marker.items():
-                trial[key] = torch.cat((target[key], target[key].new_tensor(value)))
+            trial = {k: v.clone() if torch.is_tensor(v) else v for k, v in marked.items()}
             pixels, out = self.transform(image, trial)
-            keep = out["labels"] != -1
-            if (~keep).any():
-                if preview:
-                    # Only the renderer needs the private marker and pre-transform scene.
-                    return image, box, target["boxes"].tolist(), pixels, out
-                out = out.copy()
-                for key in marker:
-                    out[key] = out[key][keep]
-                return pixels, out
-        raise ValueError("Augmentation discarded the hard negative in all 32 attempts")
+            marker = out["labels"] == -1
+            if marker.sum().item() != 1:
+                continue
+            if preview:
+                return image, box, target["boxes"].tolist(), pixels, out
+            out = out.copy()
+            if spec.class_id is not None:
+                out["labels"] = out["labels"].masked_fill(marker, spec.class_id)
+            else:
+                for key in fields:
+                    out[key] = out[key][~marker]
+            return pixels, out
+        kind = "positive" if spec.class_id is not None else "negative"
+        raise ValueError(f"{spec.name}: augmentation discarded the hard {kind} in all 32 attempts")

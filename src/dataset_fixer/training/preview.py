@@ -175,14 +175,15 @@ def _hard_panel(title, image, box, labels, *, zoom=True):
     return VisualizationPanel(title, np.asarray(view))
 
 
-def _hard_preview(result, augmentations, options):
-    from .composite import HardNegativeTransform
+def _hard_preview(result, augmentations, options, *, positive):
+    from .composite import TrackedTransform
     from ..visualization import VisualizationItem, finish_visualization, visualize_records
 
     native = _rf_preview_dataset(result, result.prepared, augmentations)
-    transform = HardNegativeTransform(native, *result._hard_negatives)
+    transform = TrackedTransform(native, *result._hard_targets)
     # Repeats share a spec. Sample sources once, alternating crops and full frames.
-    unique = {transform.negatives[key]: i for i, key in enumerate(native.ids) if key in transform.negatives}
+    unique = {transform.targets[key]: i for i, key in enumerate(native.ids) if key in transform.targets
+              and (transform.targets[key].class_id is not None) == positive}
     groups = [[spec for spec in unique if bool(spec.source_wh) == crop] for crop in (True, False)]
     for group in groups:
         random.shuffle(group)
@@ -201,8 +202,10 @@ def _hard_preview(result, augmentations, options):
         kind = "Composite" if spec.source_wh else "Full frame"
         return VisualizationItem(Path(spec.name), f"{spec.name}  ·  {kind}", panels, np.zeros((384, 384), bool))
 
+    title = ("Hard positives — green target (retained) · blue other labels" if positive else
+             "Hard negatives — green target (background) · blue training labels")
     chart = visualize_records(specs[:options.samples], fit_aspect=True, options=replace(options, samples=None, columns=2),
-                              prepare=render, title="Hard negatives — green target (background) · blue training labels")
+                              prepare=render, title=title)
     finish_visualization(chart, options)
 
 
@@ -291,10 +294,13 @@ def publish_augmentation_preview(result, augmentations):
             weights=result.selection.weights, type=result.selection.family, version=None, s=None,
             model_type=result.selection.task, config=config, split="train", options=options, selection=result.selection)
     _publish_grid(result, path)
-    if getattr(result, "_hard_negatives", None):
-        path = result.output_dir / "hard_samples.png"
+    targets = getattr(result, "_hard_targets", None)
+    for positive, filename in ((False, "hard_samples.png"), (True, "hard_positives.png")):
+        if not targets or not any((t.class_id is not None) == positive for t in targets[0].values()):
+            continue
+        path = result.output_dir / filename
         with _preview_seed(config.seed):
-            _hard_preview(result, augmentations, replace(options, destination=path))
+            _hard_preview(result, augmentations, replace(options, destination=path), positive=positive)
         _publish_grid(result, path)
 
 
