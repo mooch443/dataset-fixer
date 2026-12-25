@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Iterable
@@ -37,7 +39,7 @@ from .plot_labels import (
     model_identity_row_height,
     with_model_identities,
 )
-from .types import Cohort, Prediction
+from .types import Cohort, CohortRecord, Prediction
 
 COLORS = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#000000"]
 
@@ -207,9 +209,9 @@ def render_prediction_grids(
     """Render one annotated grid per image, with at most two models per row."""
 
     output_root = root / "predictions"
-    rendered: list[str] = []
-    for record in tqdm(cohort.records, desc="Rendering prediction grids", unit="image", disable=not progress):
-        columns = min(2, len(ranking))
+    columns = min(2, len(ranking))
+
+    def render(record: CohortRecord) -> str:
         with Image.open(record.image_path) as opened:
             image = opened.convert("RGB")
 
@@ -248,8 +250,26 @@ def render_prediction_grids(
         relative = Path(record.relative_path).with_suffix(".png")
         path = output_root / relative
         save_chart(chart, path)
-        rendered.append(str(path.relative_to(root)))
-    return rendered
+        return str(path.relative_to(root))
+
+    # Each worker holds full-resolution images. Bound memory and preserve
+    # manifest order, including serial overwrite order for colliding stems.
+    records = cohort.records
+    workers = min(4, os.cpu_count() or 1, len(records))
+    if len({Path(r.relative_path).with_suffix(".png") for r in records}) != len(records):
+        workers = 1
+    with tqdm(total=len(records), desc="Rendering prediction grids", unit="image", disable=not progress) as bar:
+        def collect(paths: Iterable[str]) -> list[str]:
+            rendered = []
+            for path in paths:
+                rendered.append(path)
+                bar.update()
+            return rendered
+
+        if workers < 2:
+            return collect(map(render, records))
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="prediction-grid") as pool:
+            return collect(pool.map(render, records))
 
 
 def _save_figure(root: Path, name: str, chart: Any, rows: TableLike, metadata: dict[str, Any]) -> list[str]:
@@ -580,9 +600,11 @@ def _draw_matched_panel(
     )
     def overlay(values, color, alpha=1.0, linewidth=2):
         nonlocal rendered
+        if not values:
+            return
         layer = _draw_panel(rendered, values, truth=False,
                             markers=replace(style, color=color), linewidth=linewidth)
-        rendered = Image.blend(rendered, layer, alpha)
+        rendered = layer if alpha == 1 else Image.blend(rendered, layer, alpha)
 
     for truth_index, prediction_index, _ in matched["matches"]:
         overlay([truth[truth_index]], "#FFFFFF", .75, 3)
