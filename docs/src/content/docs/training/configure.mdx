@@ -59,7 +59,16 @@ Each [training script](/training/train/#fit-the-model) includes its own copy of 
 
     Set `"model": {"full_step_cuda_graph": False}` in backend options to avoid compilation or use `True` to request capture explicitly on 1.14. A full resume preserves the saved choice unless overridden.
 
-    To fine-tune from `weights=` with a fixed visual encoder, add `"model": {"freeze_encoder": True}` to [backend options](/api/trainingconfig/#backend_options). RF-DETR disables gradients for the encoder and keeps the projector, decoder and detection heads trainable. Use `False` to unfreeze a previously frozen encoder. Omitting the option preserves the checkpoint setting. Full-state `resume=` requires the same trainable parameters because it restores optimizer state.
+    Set encoder training under `backend_options["model"]` in [TrainingConfig](/api/trainingconfig/#backend_options). Fresh runs, including `weights=`, default to `freeze_encoder=False` and `trainable_encoder_blocks=None`. The projector, decoder and detection heads keep training throughout.
+
+    | Model options | Encoder updates |
+    | --- | --- |
+    | `{"freeze_encoder": True}` | Frozen for the entire run |
+    | `{"freeze_encoder": 10}` | Frozen for epochs 1–10, then all encoder parameters train |
+    | `{"trainable_encoder_blocks": 3}` | Only the last three transformer blocks train from epoch 1 |
+    | `{"freeze_encoder": 10, "trainable_encoder_blocks": 3}` | Only the last three blocks train starting at epoch 11 |
+
+    In a 15-epoch run the last example gives five epochs of partial fine-tuning. The count measures initial frozen epochs. Zero starts immediately. Choose a positive block count up to the encoder depth, or omit it for the full encoder. A permanent freeze takes no block count. Budget memory for the unfrozen phase. The existing learning-rate schedule continues without a restart, so use a nonzero `lr_encoder`. Timed unfreezing uses one device with CUDA graphs off. Full-state `resume=` restores the schedule and epoch. Use `weights=` to change the plan.
 
     For a longer run, add `"lr_scheduler": "cosine"` and `"lr_scheduler_kwargs": {"min_factor": 0.05}` to the training example's [options](/api/trainingconfig/#backend_options). This lowers the learning rate toward 5% of its starting value. The same settings work with RF-DETR 1.8.3 and 1.13.2.
 

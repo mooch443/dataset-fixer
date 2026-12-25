@@ -284,6 +284,9 @@ def test_long_square_graph_policy(tmp_path, monkeypatch):
     assert not graph("rectangular")
     assert not graph("letterbox")
     assert not graph(model={"full_step_cuda_graph": False})
+    assert not graph(model={"freeze_encoder": 10})
+    with pytest.raises(ValueError, match="CUDA graphs"):
+        graph(model={"freeze_encoder": 10, "full_step_cuda_graph": True})
     assert graph(epochs=1, model={"full_step_cuda_graph": True})
 
     _, mc, _ = rfdetr_configs(run.selection, replace(run.config, resolution=3008), run.prepared, {})
@@ -308,11 +311,77 @@ def test_encoder_freeze_from_checkpoint(tmp_path, monkeypatch, frozen):
         config = replace(run.config, backend_options={"resize_mode": "rectangular", "model": options})
         return rfdetr_configs(selection, config, run.prepared, {})[1]
 
-    assert configure("weights").freeze_encoder is frozen
+    assert configure("weights").freeze_encoder is False
     assert configure("weights", freeze_encoder=not frozen).freeze_encoder is not frozen
     assert configure("resume").freeze_encoder is frozen
     assert configure("resume", freeze_encoder=frozen).freeze_encoder is frozen
-    with pytest.raises(ValueError, match="freeze_encoder with weights="):
+    with pytest.raises(ValueError, match="freeze_encoder.*weights="):
         configure("resume", freeze_encoder=not frozen)
     with pytest.raises(ValueError, match="architecture conflicts"):
         configure("weights", freeze_encoder=not frozen, dec_layers=99)
+
+
+@pytest.mark.parametrize("delay,count", [(0, 3), (1, None), (10, 3)])
+def test_encoder_schedule(delay, count, tmp_path):
+    from dataclasses import replace
+    from rfdetr import RFDETRModelModule
+    from dataset_fixer.rfdetr_engine import checkpoint_metadata
+
+    run = setup_run(tmp_path, "rectangular")
+    plan = dict(freeze_encoder=delay, trainable_encoder_blocks=count)
+    options = dict(resize_mode="rectangular", model=dict(pretrain_weights=None, **plan))
+    cfg = replace(run.config, backend_options=options)
+    variant, mc, opts = rfdetr_configs(run.selection, cfg, run.prepared, {})
+    assert cfg.backend_options["model"] == dict(pretrain_weights=None, **plan) and not mc.freeze_encoder
+    callback, = opts.pop("native_callbacks")
+    tc = rfdetr_train_config(variant, dataset_dir=str(run.prepared.location), dataset_file="yolo", **opts)
+    module = RFDETRModelModule(mc, tc, load_encoder_weights=False)
+    trainer = SimpleNamespace(current_epoch=0, world_size=1)
+    callback.setup(trainer, module, "fit")
+    encoder = module.model.backbone[0].encoder
+    params = list(encoder.parameters())
+    selected = {id(p) for p in (module.model._get_backbone_encoder_layers()[-count:].parameters()
+                                if count else params)}
+    assert {id(p) for p in params if p.requires_grad} == selected
+    optimizer = torch.optim.AdamW([p for p in params if p.requires_grad])
+    callback.on_train_start(trainer, module)
+    for epoch in sorted({0, max(0, delay - 1), delay, delay + 1}):
+        trainer.current_epoch = epoch
+        callback.on_train_epoch_start(trainer, module)
+        enabled = {id(p) for p in params if p.requires_grad}
+        assert enabled == (selected if epoch >= delay else set())
+        assert {id(p) for p in optimizer.param_groups[0]["params"]} == selected
+
+    saved = dict(model_name="RFDETRNano", model_config=mc.model_dump(), args={"resize_mode": "rectangular"})
+    callback.on_save_checkpoint(trainer, module, saved)
+    path = tmp_path / "last.ckpt"
+    torch.save(saved, path)
+    assert checkpoint_metadata(path)["encoder_schedule"] == callback.plan
+    selection = replace(run.selection, resume=path)
+    _, _, restored = rfdetr_configs(selection, replace(cfg, backend_options={}), run.prepared, {})
+    assert restored["native_callbacks"][0].plan == callback.plan
+    with pytest.raises(ValueError, match="weights="):
+        rfdetr_configs(selection, replace(cfg, backend_options={"model": {"freeze_encoder": delay + 1}}),
+                       run.prepared, {})
+
+
+@pytest.mark.parametrize("options", [
+    {"freeze_encoder": -1}, {"freeze_encoder": 2.5}, {"freeze_encoder": "1"},
+    {"trainable_encoder_blocks": True}, {"trainable_encoder_blocks": 0},
+    {"freeze_encoder": True, "trainable_encoder_blocks": 3},
+])
+def test_invalid_encoder_options(options):
+    from dataset_fixer.training.rf_encoder import encoder_schedule
+    with pytest.raises(ValueError, match="freeze_encoder|trainable_encoder_blocks"):
+        encoder_schedule(options, None)
+
+
+def test_timed_freeze_is_distinct_from_permanent():
+    from dataset_fixer.training.rf_encoder import encoder_schedule
+    with pytest.raises(ValueError, match="weights="):
+        encoder_schedule({"freeze_encoder": True}, {"freeze_encoder": 1, "trainable_encoder_blocks": None})
+    callback = encoder_schedule({"freeze_encoder": 1, "trainable_encoder_blocks": 13}, None)
+    model = SimpleNamespace(backbone=[SimpleNamespace(encoder=torch.nn.Identity())],
+                            _get_backbone_encoder_layers=lambda: torch.nn.ModuleList([torch.nn.Linear(1, 1)]))
+    with pytest.raises(ValueError, match="exceeds"):
+        callback.setup(SimpleNamespace(world_size=1), SimpleNamespace(model=model), "fit")

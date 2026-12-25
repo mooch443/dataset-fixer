@@ -230,6 +230,7 @@ def rfdetr_configs(selection, config, prepared, augmentations):
     import rfdetr
     from ..rfdetr_engine import checkpoint_metadata, resolution_overrides
     from rfdetr.datasets import infer_yolo_keypoint_schema
+    from .rf_encoder import encoder_schedule
     if selection.weights or selection.resume:
         metadata = checkpoint_metadata(selection.weights or selection.resume)
         variant = getattr(rfdetr, metadata["model_name"])
@@ -282,19 +283,21 @@ def rfdetr_configs(selection, config, prepared, augmentations):
             if options.setdefault(key, value) != value:
                 raise ValueError(f"resize_mode={mode!r} requires {key}={value!r}")
         options["resize_mode"] = mode
-    model_options = options.pop("model", {})
+    model_options = dict(options.pop("model", {}))
+    saved = None
+    if selection.resume:
+        saved = metadata.get("encoder_schedule") or {
+            "freeze_encoder": model_values.get("freeze_encoder", False), "trainable_encoder_blocks": None}
+    schedule = encoder_schedule(model_options, saved)
     if config.resolution is not None and model_options.get("resolution", config.resolution) != config.resolution:
         raise ValueError("Conflicting resolution and backend_options['model']['resolution']")
     if (selection.weights or selection.resume) and "pretrain_weights" in model_options:
         raise ValueError("Use weights= to select RF-DETR initialization")
     if selection.weights or selection.resume:
         for key, value in model_options.items():
-            if key == "freeze_encoder":
-                # Changing trainable parameters invalidates saved optimizer groups.
-                if selection.resume and value != model_values.get(key, False):
-                    raise ValueError("Change freeze_encoder with weights= instead of resume=")
+            if key in {"device", "resolution", "positional_encoding_size", "full_step_cuda_graph", "freeze_encoder"}:
                 continue
-            if key not in {"device", "resolution", "positional_encoding_size", "full_step_cuda_graph"} and model_values.get(key) != value:
+            if model_values.get(key) != value:
                 raise ValueError(f"RF-DETR checkpoint architecture conflicts with model option {key!r}")
     if selection.resume and model_options.get("resolution", model_values["resolution"]) != model_values["resolution"]:
         raise ValueError("Change resolution with weights=, not full-state resume")
@@ -362,6 +365,15 @@ def rfdetr_configs(selection, config, prepared, augmentations):
             and prepared.split_statistics["train"]["images"] * options.get("epochs", fields["epochs"].default) >= 6000
         )
         mc = mc.model_copy(update={"full_step_cuda_graph": enabled})
+    if schedule:
+        if mc.backbone_lora:
+            raise ValueError("Encoder scheduling is incompatible with backbone_lora")
+        if schedule.delay:
+            if model_options.get("full_step_cuda_graph") or mc.cuda_graphs:
+                raise ValueError("Scheduled encoder unfreezing requires CUDA graphs to be disabled")
+            if getattr(mc, "full_step_cuda_graph", False):
+                mc = mc.model_copy(update={"full_step_cuda_graph": False})
+        options["native_callbacks"] = [schedule, *options.get("native_callbacks", [])]
     return variant, mc, options
 
 
@@ -439,6 +451,7 @@ def train_rfdetr(result, prepared, augmentations):
     from pytorch_lightning.callbacks import Checkpoint, ModelCheckpoint
     from types import SimpleNamespace
     from rfdetr.utilities.reproducibility import seed_all
+    from .rf_encoder import EncoderSchedule
     seed_all(result.config.seed)
     variant, mc, options = rfdetr_configs(result.selection, result.config, prepared, augmentations)
     native_callbacks = options.pop("native_callbacks", [])
@@ -454,6 +467,9 @@ def train_rfdetr(result, prepared, augmentations):
     result._announce(mc.resolution)
     result.metadata.update(model_name=variant.__name__, model_config=mc.model_dump(mode="json"), resolution=mc.resolution,
                            training=tc.model_dump(mode="json"))
+    for callback in native_callbacks:
+        if isinstance(callback, EncoderSchedule):
+            result.metadata["encoder_schedule"] = callback.plan
     # Download through the native resolver without allocating an inference model.
     RFDETR.maybe_download_pretrain_weights(SimpleNamespace(model_config=mc))
     transfer = result.selection.transfer_small_to_medium
