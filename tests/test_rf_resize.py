@@ -91,7 +91,8 @@ def cache(tmp_path, monkeypatch):
     monkeypatch.setattr("dataset_fixer.training.session.cache_root", lambda: tmp_path / "cache")
 
 
-def test_mixed_shapes_and_backward(tmp_path):
+@pytest.mark.parametrize("frozen", [False, True])
+def test_mixed_shapes_and_backward(tmp_path, frozen):
     from rfdetr import RFDETRModelModule
     run = setup_run(tmp_path, "rectangular")
     variant, mc, opts = rfdetr_configs(run.selection, run.config, run.prepared, {})
@@ -101,7 +102,7 @@ def test_mixed_shapes_and_backward(tmp_path):
     image, target = data._dataset_val[0]
     portrait = (image.transpose(1, 2), {**target, "boxes": target["boxes"][:, [1, 0, 3, 2]],
                                        "size": target["size"].flip(0), "orig_size": target["orig_size"].flip(0)})
-    model = RFDETRModelModule(mc, tc).model
+    model = RFDETRModelModule(mc.model_copy(update={"freeze_encoder": frozen}), tc).model
     for other, shape in [((image, target), (192, 288)), (portrait, (288, 288))]:
         batch, targets = data._collate_fn([(image, target), other])
         assert tuple(batch.tensors.shape[-2:]) == shape
@@ -110,7 +111,10 @@ def test_mixed_shapes_and_backward(tmp_path):
         model.zero_grad()
         out = model(batch, targets)
         out["pred_logits"].mean().backward()
-        assert any(p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters())
+        encoder = list(model.backbone[0].encoder.parameters())
+        assert any(p.requires_grad for p in encoder) is not frozen
+        assert any(p.grad is not None for p in encoder) is not frozen
+        assert any(p.grad is not None and torch.isfinite(p.grad).all() for p in model.class_embed.parameters())
 
 
 def test_modes_and_resume(tmp_path, monkeypatch):
@@ -287,3 +291,28 @@ def test_long_square_graph_policy(tmp_path, monkeypatch):
         model_name="RFDETRNano", model_config=mc.model_dump(), training_config={}))
     run.selection = replace(run.selection, resume=tmp_path / "last.ckpt")
     assert not graph()
+
+
+@pytest.mark.parametrize("frozen", [False, True])
+def test_encoder_freeze_from_checkpoint(tmp_path, monkeypatch, frozen):
+    from dataclasses import replace
+
+    run = setup_run(tmp_path, "rectangular")
+    _, mc, _ = rfdetr_configs(run.selection, run.config, run.prepared, {})
+    monkeypatch.setattr("dataset_fixer.rfdetr_engine.checkpoint_metadata", lambda path: dict(
+        model_name="RFDETRNano", model_config={**mc.model_dump(), "freeze_encoder": frozen},
+        training_config={"resize_mode": "rectangular"}))
+
+    def configure(source, **options):
+        selection = replace(run.selection, **{source: tmp_path / "model.pth"})
+        config = replace(run.config, backend_options={"resize_mode": "rectangular", "model": options})
+        return rfdetr_configs(selection, config, run.prepared, {})[1]
+
+    assert configure("weights").freeze_encoder is frozen
+    assert configure("weights", freeze_encoder=not frozen).freeze_encoder is not frozen
+    assert configure("resume").freeze_encoder is frozen
+    assert configure("resume", freeze_encoder=frozen).freeze_encoder is frozen
+    with pytest.raises(ValueError, match="freeze_encoder with weights="):
+        configure("resume", freeze_encoder=not frozen)
+    with pytest.raises(ValueError, match="architecture conflicts"):
+        configure("weights", freeze_encoder=not frozen, dec_layers=99)

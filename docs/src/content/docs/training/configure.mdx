@@ -59,6 +59,8 @@ Each [training script](/training/train/#fit-the-model) includes its own copy of 
 
     Set `"model": {"full_step_cuda_graph": False}` in backend options to avoid compilation or use `True` to request capture explicitly on 1.14. A full resume preserves the saved choice unless overridden.
 
+    To fine-tune from `weights=` with a fixed visual encoder, add `"model": {"freeze_encoder": True}` to [backend options](/api/trainingconfig/#backend_options). RF-DETR disables gradients for the encoder and keeps the projector, decoder and detection heads trainable. Use `False` to unfreeze a previously frozen encoder. Omitting the option preserves the checkpoint setting. Full-state `resume=` requires the same trainable parameters because it restores optimizer state.
+
     For a longer run, add `"lr_scheduler": "cosine"` and `"lr_scheduler_kwargs": {"min_factor": 0.05}` to the training example's [options](/api/trainingconfig/#backend_options). This lowers the learning rate toward 5% of its starting value. The same settings work with RF-DETR 1.8.3 and 1.13.2.
 
     If Python reports `backend_options must be a mapping, got tuple`, check the end of the `options` assignment. A comma **after** the closing brace makes `options = {...},` a one-item tuple. Remove that comma. Commas between dictionary entries are fine.

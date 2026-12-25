@@ -284,6 +284,11 @@ def rfdetr_configs(selection, config, prepared, augmentations):
         raise ValueError("Use weights= to select RF-DETR initialization")
     if selection.weights or selection.resume:
         for key, value in model_options.items():
+            if key == "freeze_encoder":
+                # Changing trainable parameters invalidates saved optimizer groups.
+                if selection.resume and value != model_values.get(key, False):
+                    raise ValueError("Change freeze_encoder with weights= instead of resume=")
+                continue
             if key not in {"device", "resolution", "positional_encoding_size", "full_step_cuda_graph"} and model_values.get(key) != value:
                 raise ValueError(f"RF-DETR checkpoint architecture conflicts with model option {key!r}")
     if selection.resume and model_options.get("resolution", model_values["resolution"]) != model_values["resolution"]:
