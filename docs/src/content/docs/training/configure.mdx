@@ -155,6 +155,16 @@ For RF-DETR or YOLO detection, set [extra_samples](/api/trainingconfig/#extra_sa
 - Use normalized YOLO detection rows with the main dataset's class IDs. An empty file explicitly marks a background frame. A missing file raises an error. Never omit labels for real objects.
 - Local paths and mounted `gdrive:` paths work. Exact copies of held-out images are rejected. Keep related video sequences separate yourself because byte comparisons cannot detect neighboring frames.
 
+### Set the share of each epoch
+
+For single-device detection training, use [extra_positive_fraction](/api/trainingconfig/#extra_positive_fraction) and [extra_negative_fraction](/api/trainingconfig/#extra_negative_fraction) to keep exposure steady as the pools grow. Pass both sources together, for example `extra_samples={"positive": "animals.json", "negative": "branches.json"}`. Each source accepts any of the formats above. Positive samples need at least one real label. A negative source may include labeled animals alongside the false detection. With a single mixed source, empty labels and tracked background targets count as negatives. Other labeled images count as positives.
+
+With 1,080 original training images, `extra_positive_fraction=0.05` and `extra_negative_fraction=0.03` add 59 positive and 35 negative draws. The sampler divides the original count by the remaining share (0.92), then rounds each extra count to the nearest image. The original images appear once, plus any originals needed to fill the final batch or RF-DETR gradient accumulation window. Small shares can round to zero. Prepared split statistics count pool images, while training steps depend on the draw counts.
+
+The sampler shuffles each pool every epoch and uses every member before repeating any within that epoch. Each draw runs through training augmentation. Shares count primary image draws. Augmentations such as YOLO mosaic may use other images too. Use YOLO with `rect=False`. RF-DETR rectangular training works with both shares.
+
+Leave `extra_repeats` at 1 when using fractions. Fractions must be nonnegative and total less than 1. Once either fraction is set, the other defaults to zero. Omit both to use fixed repeats.
+
 ### Scale-preserving hard negatives
 
 For RF-DETR detection with CPU augmentations, an extra record can track a false detection through training. Provide an `xyxy` rectangle in image pixels for the false detection. Use a null label only for a verified background. Otherwise supply the YOLO file containing every real object, for example `{"image":"shore.png","label":"shore.txt","xyxy":[10,20,60,55]}`. Do not label the false detection as an object. For example, a JSON list can contain `{"image":"branch.png","label":null,"xyxy":[10,20,60,55],"source_wh":[1920,1080],"crop_xyxy":[100,200,580,470]}`. This example needs a 480 × 270 PNG taken from the specified rectangle of a 1920 × 1080 frame. Omit both `source_wh` and `crop_xyxy` for a full frame.

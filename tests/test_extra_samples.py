@@ -218,3 +218,120 @@ def test_labeled_composite_geometry_and_validation(prepare, tmp_path):
     with pytest.raises(ValueError, match="outside the largest composite patch"):
         prepare([dict(image=image, label=label, xyxy=[30, 20, 40, 30],
                       source_wh=[160, 120], crop_xyxy=[0, 0, 80, 60])])
+
+
+@pytest.mark.parametrize("positive,negative", [
+    (-.1, 0), (1, 0), (.7, .3), (0, True), (float("nan"), .1), (0, "0.3"),
+])
+def test_invalid_extra_fractions(positive, negative):
+    with pytest.raises(ValueError, match="fractions"):
+        df.TrainingConfig(extra_samples="extras", extra_positive_fraction=positive, extra_negative_fraction=negative)
+
+
+def test_fraction_config_requires_sample_source_and_no_repeats():
+    with pytest.raises(ValueError, match="extra_samples"):
+        df.TrainingConfig(extra_positive_fraction=.05)
+    with pytest.raises(ValueError, match="extra_repeats"):
+        df.TrainingConfig(extra_samples="extras", extra_repeats=3, extra_negative_fraction=.03)
+
+
+def test_fractional_draws_and_epoch_seed():
+    from collections import Counter
+    from dataset_fixer.training.extras import EpochSampler
+
+    pools = (range(1080), range(1080, 1150), range(1150, 1160))
+    sampler = EpochSampler(pools, (.05, .03), 19, 2)
+    assert sampler.counts == (1080, 59, 35)
+    first, second = list(sampler), list(sampler)
+    assert first != second
+    assert sorted(i for i in first if i < 1080) == list(pools[0])
+    assert len(set(first).intersection(pools[1])) == 59
+    assert set(Counter(i for i in first if i >= 1150).values()) == {3, 4}
+    sampler.set_epoch(1)
+    assert list(sampler) == second
+    aligned = EpochSampler(pools, (.05, .03), 19, 6)
+    assert aligned.counts == (1082, 59, 35)
+    assert len(list(aligned)) == len(aligned) == 1176
+
+
+def test_fractional_training_loader(tmp_path, detect_dataset, monkeypatch):
+    from dataset_fixer.training.backends import rfdetr_data_module
+    from rfdetr.config import RFDETRSmallConfig, TrainConfig
+
+    monkeypatch.setattr("dataset_fixer.convert.cache_root", lambda: tmp_path / "cache")
+    ds = df.Dataset.open(detect_dataset, progress=False)
+    label = tmp_path / "animal.txt"
+    label.write_text("1 .8 .8 .1 .1")
+    files = [tmp_path / f"{i}.png" for i in range(5)]
+    for i, file in enumerate(files):
+        Image.new("RGB", (160, 120), (10, 20, i)).save(file)
+    positive = [(file, label) for file in files[:-1]]
+    negative = dict(image=files[-1], label=label, xyxy=[8, 6, 32, 24])
+
+    def make(source, **options):
+        result = SimpleNamespace(selection=SimpleNamespace(family=df.ModelTypes.RFDETR, task="detect"),
+                                 dataset=ds, auxiliary_files={},
+                                 config=df.TrainingConfig(extra_samples=source, **options))
+        prepare_data(result)
+        return result
+
+    with pytest.raises(ValueError, match="No negative"):
+        make(positive, extra_negative_fraction=.2)
+    with pytest.raises(ValueError, match="Positive extras"):
+        make({"positive": [negative]}, extra_positive_fraction=.2)
+    only = make([*positive, negative], extra_negative_fraction=.2)
+    assert only.prepared.split_statistics["train"]["images"] == 5
+    assert set(only._extra_mix.names.values()) == {"negative"}
+    for source in ([*positive, negative], {"positive": positive, "negative": [negative]}):
+        run = make(source, extra_positive_fraction=.25, extra_negative_fraction=.25)
+        mc = RFDETRSmallConfig(resolution=96, num_classes=2)
+        tc = TrainConfig(dataset_dir=str(run.prepared.location), dataset_file="yolo",
+                         batch_size=2, num_workers=0, grad_accum_steps=1, multi_scale=False)
+        data = rfdetr_data_module(mc, tc, run._hard_negatives, run._extra_mix)
+        data.setup("fit")
+        loader = data.train_dataloader()
+        assert len(loader) == 4 and len(data._dataset_val) == 2
+        batches = list(loader.batch_sampler)
+        names = [data._dataset_train.ids[i] for batch in batches for i in batch]
+        assert len(names) == 8 and len(set(names)) == 7
+        assert sum(key in data._dataset_train._transforms.negatives for key in names) == 2
+    assert len(ds._samples) == 6
+
+
+def test_yolo_fractional_epochs(tmp_path, detect_dataset, monkeypatch):
+    from pathlib import Path
+    from ultralytics.data.build import InfiniteDataLoader
+    from dataset_fixer.training.extras import mixed_yolo_trainer
+
+    monkeypatch.setattr("dataset_fixer.convert.cache_root", lambda: tmp_path / "cache")
+    ds = df.Dataset.open(detect_dataset, progress=False)
+    images = [tmp_path / f"extra-{i}.png" for i in range(4)]
+    for i, image in enumerate(images):
+        Image.new("RGB", (160, 120), (i, 80, 120)).save(image)
+    label = tmp_path / "animal.txt"
+    label.write_text("0 .5 .5 .25 .25")
+    cfg = df.TrainingConfig(extra_samples=[(f, label) for f in images[:3]] + [(images[-1], None)],
+                            extra_positive_fraction=.25, extra_negative_fraction=.25)
+    result = SimpleNamespace(selection=SimpleNamespace(family=df.ModelTypes.YOLO, task="detect"),
+                             config=cfg, dataset=ds, auxiliary_files={})
+    root = prepare_data(result).location / "train/images"
+
+    class Files(list):
+        @property
+        def im_files(self):
+            return self
+
+    class Trainer:
+        args = SimpleNamespace(rect=False)
+
+        def get_dataloader(self, dataset_path, batch_size, rank, mode):
+            paths = Files(sorted(str(p) for p in Path(dataset_path).rglob("*") if p.is_file()))
+            return InfiniteDataLoader(paths, batch_size=batch_size)
+
+    loader = mixed_yolo_trainer(Trainer, result._extra_mix)().get_dataloader(root, 2)
+    assert len(loader) == 4
+    for _ in range(2):
+        names = [Path(p).name for batch in loader for p in batch]
+        assert len(names) == 8 and len(set(names)) == 7
+        assert sum(name.startswith("extra-") for name in names) == 4
+        assert sum(name.endswith("-3-0.png") for name in names) == 2

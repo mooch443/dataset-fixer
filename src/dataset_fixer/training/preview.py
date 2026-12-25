@@ -77,7 +77,8 @@ def visualize_augmentations(dataset, *, augmentations, weights, type, version, s
     selected = select_visualization_records(candidates, options)
     # The paired grid only has originals for the requested dataset. Training-only
     # extras belong to a separate view, including when previewing another split.
-    config = replace(config or TrainingConfig(), seed=options.seed, extra_samples=None, extra_repeats=1)
+    config = replace(config or TrainingConfig(), seed=options.seed, extra_samples=None, extra_repeats=1,
+                     extra_positive_fraction=None, extra_negative_fraction=None)
     selection = selection or select(dataset, type=type, version=version, s=s, weights=weights,
                        model_type=model_type, config=config)
     if config.resolution is None and selection.resolution is not None and not ({"imgsz", "model"} & config.backend_options.keys()):

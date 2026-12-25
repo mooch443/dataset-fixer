@@ -43,12 +43,19 @@ class TrainingConfig(Printable):
         extra_samples: Optional training-only detection pairs for YOLO or RF-DETR.
             Supply a list of (image, YOLO label) paths, a JSON file with pairs
             relative to its directory, a root containing images/ and labels/,
-            or a mapping of images and labels directories. Use an empty label
+            or a mapping of images and labels directories. To separate pools,
+            map positive and negative to individual sources. Use an empty label
             file or an explicit null label for a verified background image.
             RF-DETR CPU detection also accepts records with image, label and xyxy
             (background target pixels). Label all real objects in the image. Add source_wh and crop_xyxy together
             to blend a crop onto a random annotated training image at source scale.
         extra_repeats: Copies of each extra per training epoch, default one.
+        extra_positive_fraction: Fraction of all epoch draws for extra labeled
+            images, e.g. 0.05 for 5%. Setting either fraction switches from
+            fixed repeats to sampling. An omitted share then means zero.
+        extra_negative_fraction: Fraction for extra backgrounds and tracked
+            false positives, including tracked frames containing other animals.
+            Both fractions must sum to less than one.
         augmentation_samples: Paired startup preview count; zero disables automatic grids.
     """
     resolution: int | None = None
@@ -60,14 +67,24 @@ class TrainingConfig(Printable):
     output_dir: str | Path | None = None
     backend_options: Mapping[str, Any] = field(default_factory=dict)
     augmentation_samples: int = 12
-    extra_samples: str | Path | list | tuple | Mapping[str, str | Path] | None = field(default=None, repr=False)
+    extra_samples: str | Path | list | tuple | Mapping[str, Any] | None = field(default=None, repr=False)
     extra_repeats: int = 1
+    extra_positive_fraction: float | None = None
+    extra_negative_fraction: float | None = None
 
     def __post_init__(self):
         if type(self.extra_repeats) is not int or self.extra_repeats < 1:
             raise ValueError("extra_repeats must be a positive integer")
         if self.extra_samples is None and self.extra_repeats != 1:
             raise ValueError("extra_repeats requires extra_samples")
+        shares = (self.extra_positive_fraction, self.extra_negative_fraction)
+        if shares != (None, None):
+            if self.extra_samples is None or self.extra_repeats != 1:
+                raise ValueError("Extra fractions require extra_samples and extra_repeats=1")
+            if any(type(x) not in (int, float) or not 0 <= x < 1 for x in shares if x is not None):
+                raise ValueError("Extra fractions must be numbers in [0, 1)")
+            if sum(x or 0 for x in shares) >= 1:
+                raise ValueError("Extra fractions must sum to less than one")
         if not isinstance(self.backend_options, Mapping):
             options = self.backend_options
             hint = ""

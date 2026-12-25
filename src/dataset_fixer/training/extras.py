@@ -62,13 +62,21 @@ def _pairs(source):
         yield resolve(pair[0]), None if pair[1] is None else resolve(pair[1]), metadata
 
 
-def training_view(dataset, source, repeats):
+def training_view(dataset, config, *, flat):
+    source, repeats = config.extra_samples, config.extra_repeats
+    shares = (config.extra_positive_fraction, config.extra_negative_fraction)
+    fractional = shares != (None, None)
+    if isinstance(source, Mapping) and source and set(source) <= {"positive", "negative"}:
+        sources = source.items()
+    else:
+        sources = [(None, source)]
     if dataset.task != Task.DETECT:
         raise ValueError("extra_samples requires object detection")
     held = {sha256_file(s.image_path) for s in dataset._samples if s.split != "train"}
     extras = []
     negatives = {}
-    for image, label, metadata in _pairs(source):
+    kinds = []
+    for group, (image, label, metadata) in ((g, p) for g, src in sources for p in _pairs(src)):
         if image.suffix.lower() not in IMAGE_SUFFIXES:
             raise ValueError(f"Unsupported image extension: {image}")
         digest = sha256_file(image)
@@ -86,6 +94,10 @@ def training_view(dataset, source, repeats):
             raise ValueError(f"Invalid extra label {label}: {exc}") from exc
         if metadata:
             negatives[len(extras)].validate_labels(boxes, width, height)
+        positive = bool(boxes) and not metadata
+        if group == "positive" and not positive:
+            raise ValueError("Positive extras require real labels and no background target")
+        kinds.append("negative" if group == "negative" or not positive else "positive")
         extras.append(Sample(image, Path(image.name), "train", width, height, boxes, source_sha256=digest))
     if not extras:
         raise ValueError("extra_samples contains no images")
@@ -94,15 +106,116 @@ def training_view(dataset, source, repeats):
     view._samples = list(dataset._samples)
     used = {s.relative_path.with_suffix("") for s in dataset._samples if s.split == "train"}
     from ..convert import _yolo_relative_path
-    targets, extra_names = {}, set()
+    targets, extra_names = {}, {}
+    if fractional:
+        for kind, share in zip(("positive", "negative"), shares):
+            if share and kind not in kinds:
+                raise ValueError(f"No {kind} extra samples for requested fraction")
     for index, sample in enumerate(extras):
+        if fractional and not shares[int(kinds[index] == "negative")]:
+            continue
         for repeat in range(repeats):
             name = Path(f"extra-{sample.source_sha256[:16]}-{index}-{repeat}")
             if name in used:
                 raise ValueError(f"Extra sample would overwrite {name}")
             view._samples.append(replace(sample, relative_path=name.with_suffix(sample.image_path.suffix.lower())))
-            filename = _yolo_relative_path(view._samples[-1], flat=True).name
-            extra_names.add(filename)
+            filename = _yolo_relative_path(view._samples[-1], flat=flat).name
+            extra_names[filename] = kinds[index]
             if index in negatives:
                 targets[filename] = negatives[index]
     return view, targets, extra_names
+
+
+class EpochMix:
+    """Map prepared filenames to pools after native dataset sorting."""
+
+    def __init__(self, names, config):
+        self.names = names
+        self.fractions = (config.extra_positive_fraction or 0, config.extra_negative_fraction or 0)
+        self.seed = config.seed
+
+    def sampler(self, paths, alignment):
+        groups = {None: [], "positive": [], "negative": []}
+        loaded = set()
+        for i, name in enumerate(paths):
+            group = self.names.get(name)
+            groups[group].append(i)
+            if group:
+                loaded.add(name)
+        if loaded != self.names.keys() or not groups[None]:
+            raise ValueError("Training requires all extra samples and at least one original training image")
+        return EpochSampler(tuple(groups.values()), self.fractions, self.seed, alignment)
+
+
+class EpochSampler:
+    """Keep the original pass, shuffle each extra pool in cycles, then mix."""
+
+    def __init__(self, pools, fractions, seed, alignment):
+        self.pools, self.seed, self.epoch = pools, seed, 0
+        base = len(pools[0])
+        total = base / (1 - sum(fractions))
+        positive, negative = (round(total * f) for f in fractions)
+        pad = -(base + positive + negative) % alignment
+        self.counts = (base + pad, positive, negative)
+
+    def set_epoch(self, epoch):
+        self.epoch = epoch
+
+    def __len__(self):
+        return sum(self.counts)
+
+    def __iter__(self):
+        from random import Random
+        rng = Random(self.seed + self.epoch)
+        self.epoch += 1  # Older Ultralytics loaders iterate without set_epoch.
+        indices = []
+        for pool, count in zip(self.pools, self.counts):
+            while count:
+                n = min(count, len(pool))
+                indices.extend(rng.sample(pool, n))
+                count -= n
+        rng.shuffle(indices)
+        return iter(indices)
+
+
+def mixed_batches(data, dataset, mix):
+    from torch.utils.data import BatchSampler
+
+    if getattr(data.trainer, "world_size", 1) != 1:
+        raise ValueError("Extra fractions require single-device training")
+    batch = data._resolve_batch_size() if hasattr(data, "_resolve_batch_size") else data.train_config.batch_size
+    accum = (data._effective_grad_accum_steps() if hasattr(data, "_effective_grad_accum_steps")
+             else data.train_config.grad_accum_steps)
+    names = (Path(dataset.coco.imgs[key]["file_name"]).name for key in dataset.ids)
+    sampler = mix.sampler(names, batch * accum)
+    batches = BatchSampler(sampler, batch, drop_last=False)
+    batches.set_epoch = sampler.set_epoch
+    return batches
+
+
+def replace_sampler(loader, sampler):
+    """Reuse native worker, collation and transfer options on legacy loaders."""
+    return type(loader)(
+        loader.dataset, sampler=sampler, batch_size=loader.batch_size,
+        num_workers=loader.num_workers, collate_fn=loader.collate_fn,
+        worker_init_fn=loader.worker_init_fn, pin_memory=loader.pin_memory,
+        generator=loader.generator, persistent_workers=loader.persistent_workers,
+        prefetch_factor=loader.prefetch_factor,
+    )
+
+
+def mixed_yolo_trainer(base, mix):
+    from ultralytics.models.yolo.detect import DetectionTrainer
+
+    class MixedTrainer(base or DetectionTrainer):
+        def get_dataloader(self, dataset_path, batch_size=16, rank=-1, mode="train"):
+            loader = super().get_dataloader(dataset_path, batch_size, rank, mode)
+            if mode != "train":
+                return loader
+            if rank != -1 or self.args.rect:
+                raise ValueError("YOLO extra fractions require single-device training with rect=False")
+            root = Path(dataset_path)
+            paths = (Path(p).relative_to(root).as_posix() for p in loader.dataset.im_files)
+            return replace_sampler(loader, mix.sampler(paths, loader.batch_size))
+
+    return MixedTrainer
