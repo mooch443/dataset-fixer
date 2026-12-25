@@ -80,6 +80,14 @@ class Artifact:
         self.digest = "digest"
         self.state, self.aliases, self.deleted, self.owner = "PENDING", [], False, None
 
+    def download(self, root):
+        Path(root).mkdir(parents=True, exist_ok=True)
+        for name, content in self.files.items():
+            (Path(root) / name).write_bytes(content)
+
+    def verify(self, root):
+        assert all((Path(root) / name).read_bytes() == value for name, value in self.files.items())
+
     def add_file(self, path, name):
         self.files[name] = Path(path).read_bytes()
 
@@ -135,7 +143,7 @@ def run(monkeypatch):
     value = Run()
     import wandb
     monkeypatch.setattr(wandb, "Artifact", Artifact)
-    def get_artifact(reference, type):
+    def get_artifact(reference, type="model"):
         return next(artifact for artifact in value.artifacts
                     if artifact.qualified_name == reference and artifact.type == type and not artifact.deleted)
     monkeypatch.setattr(wandb, "Api", lambda **_: SimpleNamespace(run=lambda _: value, artifact=get_artifact))
@@ -204,6 +212,10 @@ def test_drive_backup_can_be_loaded_and_resumed(pose, tmp_path, monkeypatch):
     ref = f"gdrive:backups/{result.output_dir.name}/model.zip"
     model = df.Model(ref)
     assert model.source_key == ref
+    assert df.Model(ref + "/best").path == model.path
+    assert df.Model(ref + "/last").path.name == "last.ckpt"
+    with pytest.raises(FileNotFoundError, match="best F1"):
+        df.Model(ref + "/best_f1")
     assert model.kind == "rfdetr" and model.task == "pose"
     assert select(pose, weights=ref).weights == model.path
     assert select(pose, resume=ref).resume.name == "last.ckpt"
@@ -476,7 +488,7 @@ def test_best_upload_custom_provider_without_metric_uses_snapshot(pose, tmp_path
 
 @pytest.mark.parametrize("family,model_key,state_keys", [
     (df.ModelTypes.YOLO, "model", ("optimizer", "scaler")),
-    (df.ModelTypes.RFDETR, "model", ("optimizer_states", "lr_schedulers")),
+    (df.ModelTypes.RFDETR, "model", ("optimizer_states", "lr_schedulers", "callbacks", "loops", "state_dict")),
     (df.ModelTypes.NNUNET, "network_weights", ("optimizer_state", "grad_scaler_state")),
 ])
 def test_weights_checkpoint_preserves_parameters_and_original_state(tmp_path, family, model_key, state_keys):
@@ -927,12 +939,19 @@ def test_train_announces_model_and_callbacks(pose, tmp_path, monkeypatch, capsys
 
 @pytest.mark.parametrize("interval", [1, 10])
 @pytest.mark.parametrize("upload", ["interval", "best"])
-def test_real_lightning_adapter_keeps_resumable_current_epoch(pose, tmp_path, monkeypatch, run, interval, upload):
+@pytest.mark.parametrize("detect", [False, True])
+def test_real_lightning_adapter_keeps_resumable_current_epoch(pose, tmp_path, monkeypatch, run, interval, upload, detect):
     import pytorch_lightning as pl
     import rfdetr
     from pytorch_lightning.callbacks import ModelCheckpoint
     from rfdetr.training.callbacks.best_model import BestModelCallback
     scores = (.5, .5, .6) if upload == "best" else (.5, .6)
+    states = {}
+    metric = "val/keypoint_map_50_95"
+    if detect:
+        pose = df.Dataset.open(make_yolo_dataset(tmp_path / "detect", task="detect"), progress=False)
+        scores = (.5, .5, .6, .55)
+        metric = "val/mAP_50_95"
     class Tiny(pl.LightningModule):
         def __init__(self, mc, tc):
             super().__init__()
@@ -941,7 +960,10 @@ def test_real_lightning_adapter_keeps_resumable_current_epoch(pose, tmp_path, mo
         def training_step(self, batch, batch_idx):
             return self.model(batch).square().mean()
         def validation_step(self, batch, batch_idx):
-            self.log("val/keypoint_map_50_95", torch.tensor(scores[self.current_epoch]))
+            self.log(metric, torch.tensor(scores[self.current_epoch]))
+            if detect:
+                states[self.current_epoch] = self.model.weight.detach().clone()
+                self.log("val/F1", torch.tensor((.4, .9, .7, .5)[self.current_epoch]))
         def configure_optimizers(self):
             return torch.optim.Adam(self.parameters(), lr=.01)
     class Data(pl.LightningDataModule):
@@ -953,7 +975,7 @@ def test_real_lightning_adapter_keeps_resumable_current_epoch(pose, tmp_path, mo
             return self.train_dataloader()
     def build(tc, mc, **kwargs):
         last = ModelCheckpoint(dirpath=tc.output_dir, filename="last", save_top_k=1, enable_version_counter=False)
-        best = BestModelCallback(tc.output_dir, monitor_regular="val/keypoint_map_50_95", run_test=False)
+        best = BestModelCallback(tc.output_dir, monitor_regular=metric, run_test=False)
         return pl.Trainer(accelerator="cpu", devices=1, max_epochs=len(scores), callbacks=[last, best], logger=False,
                           enable_progress_bar=False, enable_model_summary=False, num_sanity_val_steps=0)
     monkeypatch.setattr(rfdetr, "RFDETRModelModule", Tiny)
@@ -961,8 +983,44 @@ def test_real_lightning_adapter_keeps_resumable_current_epoch(pose, tmp_path, mo
     monkeypatch.setattr(rfdetr, "build_trainer", build)
     cfg = df.TrainingConfig(output_dir=tmp_path / "native-training", epochs=len(scores), resolution=96, workers=0,
                             backend_options={"model": {"pretrain_weights": None}, "checkpoint_interval": interval})
+    full = not detect or interval == 10
+    options = df.CheckpointConfig(wandb_contents="full" if full else "best", wandb_upload=upload,
+                                  every_n_epochs=10 if detect else 1)
     result = df.train(pose, type=df.ModelTypes.RFDETR, config=cfg, wandb=df.WandbConfig(run=run),
-                      checkpointing=df.CheckpointConfig(wandb_contents="full", wandb_upload=upload))
+                      checkpointing=options)
+    if detect:
+        assert run.summary["best_f1_epoch"] == 1
+        assert run.summary["best_map_epoch"] == 2
+        assert run.summary["best_f1_value"] == pytest.approx(.9)
+        assert [a.deleted for a in run.artifacts if a.name == "model-test-f1"] == [True, False]
+        assert len(list(run.logged_artifacts())) == (3 if full else 2)
+        for artifact in run.logged_artifacts():
+            with zipfile.ZipFile(io.BytesIO(next(iter(artifact.files.values())))) as archive:
+                members = [name for name in archive.namelist() if name.startswith("weights/")]
+                assert len(members) == 1
+                saved = torch.load(io.BytesIO(archive.read(members[0])), weights_only=False)
+                if full and artifact.name == "model-test":
+                    assert saved["optimizer_states"]
+                else:
+                    assert not {"optimizer_states", "lr_schedulers", "callbacks", "loops"} & saved.keys()
+        for base in (str(result.bundle.path), "wandb:team/project/test", "https://wandb.ai/team/project/runs/test/overview",
+                     "https://forge.coreweave.com/wandb/team/project/runs/test"):
+            has_last = full or base == str(result.bundle.path)
+            for suffix, epoch in (("", 2), ("/best", 2), ("/best_f1", 1), ("/last", 3)):
+                if suffix == "/last" and not has_last:
+                    with pytest.raises(ValueError, match="wandb_contents"):
+                        df.Model(base + suffix)
+                    continue
+                model = df.Model(base + suffix)
+                path = select(pose, weights=model).weights
+                saved = torch.load(path, weights_only=False)
+                weight = saved["state_dict"]["model.weight"] if suffix == "/last" else saved["model"]["weight"]
+                assert torch.equal(weight, states[epoch])
+            if has_last:
+                assert select(pose, resume=base + "/last").resume.name == "last.ckpt"
+            with pytest.raises(ValueError, match="weights="):
+                select(pose, resume=base + "/best_f1")
+        return
     assert len(run.artifacts) >= 2
     for epoch, artifact in zip((0, len(scores) - 1), run.artifacts[:2]):
         with zipfile.ZipFile(io.BytesIO(next(iter(artifact.files.values())))) as zipped:
@@ -1303,12 +1361,6 @@ def test_wandb_resume_selects_newest_full_with_stale_summary(pose, tmp_path, run
     run.artifacts.reverse()
     for artifact in (latest, best):
         assert artifact.metadata["latest_checkpoint"]
-        def download(root, artifact=artifact):
-            Path(root).mkdir(parents=True, exist_ok=True)
-            for name, content in artifact.files.items():
-                (Path(root) / name).write_bytes(content)
-        artifact.download = download
-        artifact.verify = lambda root: None
 
     def lookup(path):
         assert path == "team/project/test"
@@ -1318,6 +1370,8 @@ def test_wandb_resume_selects_newest_full_with_stale_summary(pose, tmp_path, run
         return next(a for a in run.artifacts if a.qualified_name == ref)
 
     monkeypatch.setattr(wandb, "Api", lambda: SimpleNamespace(run=lookup, artifact=fetch))
+    with pytest.raises(FileNotFoundError, match="best F1"):
+        df.Model(reference.split("/overview")[0] + "/best_f1")
     loaded = df.Model(reference)
     for source in (reference, loaded):
         fresh = select(pose, weights=source)

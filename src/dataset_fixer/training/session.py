@@ -105,6 +105,9 @@ class TrainingResult(Printable):
         best_epoch: Epoch at which the selected metric improved.
         best_value: Selected native metric value.
         prepared: Reusable prepared dataset.
+        best_f1: Independently selected RF-DETR validation F1 weights and score.
+        _winner_uploads: Epoch and score of each confirmed standalone upload.
+        _winner_cleanup: Confirmed standalone digests awaiting cleanup.
         _model: Lazily loaded prediction model.
         _uploaded_best: Native best selection last confirmed in W&B.
         _persisted_digest: Bundle checksum recorded after successful final publication
@@ -136,6 +139,9 @@ class TrainingResult(Printable):
     best_epoch: int | None = None
     best_value: float | None = None
     prepared: Any = field(default=None, repr=False)
+    best_f1: Outcome | None = None
+    _winner_uploads: dict = field(default_factory=dict, repr=False)
+    _winner_cleanup: dict = field(default_factory=dict, repr=False)
     _model: Any = field(default=None, repr=False)
     _uploaded_best: Any = field(default=None, repr=False)
     _persisted_digest: str | None = field(default=None, repr=False)
@@ -161,8 +167,55 @@ class TrainingResult(Printable):
 
     @property
     def _best_upload_pending(self):
-        return (_run_available(self.wandb_run) and self.checkpoint_config.wandb_upload == "best"
+        return (_run_available(self.wandb_run)
+                and (self.checkpoint_config.wandb_upload == "best" or self.checkpoints.metric == "val/mAP_50_95")
                 and self._best_selection is not None and self._best_selection != self._uploaded_best)
+
+    def _publish_winner(self, role, best):
+        """Publish a weights-only winner independently of recovery state."""
+        from ..wandb import _log_model_artifact, _prune_checkpoint_artifacts, _set_summary
+        from .backends import weights_checkpoint
+        run, options = self.wandb_run, self.checkpoint_config
+        if not best or not best.checkpoint or not _run_available(run):
+            return True
+        key = (best.selected_epoch, best.selection_value)
+        prefix = f"best_{role}"
+        pointer = f"{prefix}_artifact"
+        if self._winner_uploads.get(role) != key:
+            try:
+                previous = run.summary.get(f"{prefix}_value")
+                if run.summary.get(pointer) and previous is not None and best.selection_value <= previous:
+                    return True
+                config, _ = self._bundle_inputs()
+                model = dict(config.model, checkpoint=best.checkpoint.name, latest_checkpoint=None, selection_role="best")
+                if role == "map":
+                    for field_name in ("best_f1_checkpoint", "best_f1_epoch", "best_f1_value"):
+                        model.pop(field_name, None)
+                with tempfile.TemporaryDirectory(dir=self.output_dir) as folder:
+                    path = weights_checkpoint(best.checkpoint, self.selection.family, Path(folder) / best.checkpoint.name)
+                    outcome = replace(best, checkpoint=path)
+                    bundle = create(replace(config, model=model, files={}), outcome, destination=Path(folder), progress=False)
+                    print(f"Uploading {prefix} {best.selection_value:.4f} (epoch {best.selected_epoch}) to W&B", flush=True)
+                    item = _log_model_artifact(run, bundle, outcome, options.upload_timeout, suffix=f"-{role}")
+                    values = {pointer: item.qualified_name, f"{prefix}_epoch": best.selected_epoch,
+                              f"{prefix}_value": best.selection_value}
+                    if role == "map":
+                        values["best_model_artifact"] = item.qualified_name
+                    _set_summary(run, values)
+                    self._winner_uploads[role] = key
+                    if options.keep_wandb_versions is not None:
+                        self._winner_cleanup[role] = bundle.sha256
+            except Exception as exc:
+                warnings.warn(f"{prefix} upload failed. Retained {best.checkpoint} for retry: {exc}", RuntimeWarning)
+                return False
+        if role in self._winner_cleanup:
+            try:
+                _prune_checkpoint_artifacts(run, sha256=self._winner_cleanup[role], keep_versions=options.keep_wandb_versions,
+                                            timeout=options.upload_timeout, suffix=f"-{role}", summary_key=pointer)
+                del self._winner_cleanup[role]
+            except Exception as exc:
+                warnings.warn(f"{prefix} checkpoint cleanup will retry: {exc}", RuntimeWarning)
+        return True
 
     def _announce(self, resolution):
         source = self.selection.resume or self.selection.weights or "native pretrained/default"
@@ -251,6 +304,8 @@ class TrainingResult(Printable):
         self._emit("checkpoint_saved", trainer=trainer, epoch=checkpoints.epoch, checkpoints=self.checkpoints, metrics=self.metrics)
         if final or self._best_upload_pending or (checkpoints.epoch is not None and (checkpoints.epoch + 1) % self.checkpoint_config.every_n_epochs == 0):
             self._publish()
+        else:
+            self._publish_winner("f1", self.best_f1)
 
     def evaluate(self, *, samples=32, plots=6, split="val", rejection=None):
         """Bounded evaluation through the existing comparison and rendering APIs.
@@ -369,12 +424,12 @@ class TrainingResult(Printable):
                 run.summary.update({"session_failed": True, "failure_type": type(error).__name__,
                     "failure_message": str(error)[:1000] or type(error).__name__, "failure_report": "failure.txt"})
 
-    def _bundle_inputs(self, *, resumable=True):
+    def _bundle_inputs(self, *, resumable=True, recovery_only=False):
         has_checkpoint = self.best_weights is not None or self.resumable_checkpoint is not None
         files = {**self.auxiliary_files, "training.json": self.output_dir / "training.json"}
-        selected = self.best_weights
+        selected = None if recovery_only else self.best_weights
         latest = self.resumable_checkpoint if resumable else None
-        if selected and not resumable:
+        if selected and (not resumable or (self.checkpoints.metric == "val/mAP_50_95" and selected != latest)):
             from .backends import weights_checkpoint
             digest = sha256_progress(selected, progress=False)
             selected = weights_checkpoint(selected, self.selection.family,
@@ -397,6 +452,11 @@ class TrainingResult(Printable):
         model_meta = {**self.metadata, "model_name": self.selection.name.removesuffix(".pt"), "dataset_schema": dataset_schema(self.dataset),
                       "checkpoint": (selected or latest).name if has_checkpoint else None, "latest_checkpoint": latest.name if latest else None,
                       "selection_role": "best" if selected else "latest" if latest else "none", "parent": self.selection.provenance}
+        if self.best_f1 and resumable and not recovery_only:
+            target = self.best_f1.checkpoint
+            files[f"weights/{target.name}"] = target
+            model_meta.update(best_f1_checkpoint=target.name, best_f1_epoch=self.best_f1.selected_epoch,
+                              best_f1_value=self.best_f1.selection_value)
         bundle_config = Config(name=self.output_dir.name, framework=self.selection.family.value, task=self.selection.task,
             geometry=Geometry.create(input_size=self.metadata.get("resolution", self.config.resolution)),
             dataset=self.prepared or {"dataset_source": self.dataset._source_name, "classes": dataset_schema(self.dataset)["classes"]},
@@ -410,6 +470,13 @@ class TrainingResult(Printable):
         has_checkpoint = self.best_weights is not None or self.resumable_checkpoint is not None
         if not has_checkpoint and self.error is None:
             return False
+        winners_safe = self._publish_winner("f1", self.best_f1)
+        separate_map = (self.checkpoints.metric == "val/mAP_50_95"
+                        and self.resumable_checkpoint is not None and self.checkpoint_config.wandb_contents == "full")
+        if separate_map:
+            winner = Outcome(checkpoint=self.best_weights, selected_epoch=self.best_epoch,
+                             selection_metric=self.checkpoints.metric, selection_value=self.best_value)
+            winners_safe = self._publish_winner("map", winner) and winners_safe
         report = self.output_dir / "training.json"
         _atomic_json(report, {"model": self.selection.name, "task": self.selection.task, "metrics": self.metrics,
                               "epoch": self.checkpoints.epoch, "failed": self.error is not None})
@@ -438,7 +505,11 @@ class TrainingResult(Printable):
                 upload_config, upload_outcome = self.bundle_config, outcome
                 self.wandb_bundle = self.bundle
                 # Until a best checkpoint exists, publish full recovery state.
-                if self.checkpoint_config.wandb_contents == "best" and self.best_weights:
+                if separate_map:
+                    # Keep the large optimizer state in the recovery artifact alone.
+                    upload_config, upload_outcome = self._bundle_inputs(recovery_only=True)
+                    self.wandb_bundle = create(upload_config, upload_outcome, destination=self.output_dir / "bundles", progress=False)
+                elif self.checkpoint_config.wandb_contents == "best" and self.best_weights:
                     self.wandb_bundle = None
                     upload_config, upload_outcome = self._bundle_inputs(resumable=False)
                     self.wandb_bundle = create(upload_config, upload_outcome, destination=self.output_dir / "bundles", progress=False)
@@ -456,7 +527,7 @@ class TrainingResult(Printable):
                             self.bundle = published
                         if self.best_weights and self.selection.family == ModelTypes.NNUNET:
                             self.wandb_run.summary["best_model_artifact"] = self.wandb_run.summary["checkpoint_artifact"]
-                if self.uploaded_digest == self.wandb_bundle.sha256:
+                if winners_safe and self.uploaded_digest == self.wandb_bundle.sha256:
                     self._uploaded_best = self._best_selection
             except Exception as exc:
                 warnings.warn(f"Checkpoint upload failed: {exc}")
@@ -493,7 +564,7 @@ class TrainingResult(Printable):
                 for folder in (self.output_dir / "enrollment").iterdir():
                     if folder != gallery_path.parent:
                         shutil.rmtree(folder)
-        return safe
+        return safe and winners_safe
 
 
 class TrainingSession(Printable):
@@ -702,7 +773,7 @@ class TrainingSession(Printable):
         all_persisted = bool(self.results)
         failures = []
         for result in self.results:
-            if result.finished and not result.retention_pending:
+            if result.finished and not result.retention_pending and not result._winner_cleanup:
                 all_persisted &= bool(result.bundle and result._persisted_digest == result.bundle.sha256)
                 continue
             safe = False
@@ -711,7 +782,7 @@ class TrainingSession(Printable):
                     safe = result._publish(final=True)
                 except Exception as failure:
                     warnings.warn(f"Publication failed for {result.output_dir}: {failure}")
-                if (safe and not result.retention_pending) or (result.best_weights is None and result.resumable_checkpoint is None):
+                if (safe and not result.retention_pending and not result._winner_cleanup) or (result.best_weights is None and result.resumable_checkpoint is None):
                     break
             all_safe = all_safe and safe
             persisted = bool(safe and (result.checkpoint_config.backup_dir or _run_available(result.wandb_run)))

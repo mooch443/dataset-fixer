@@ -47,6 +47,16 @@ Copy the run link from W&B or CoreWeave Forge. In `https://forge.coreweave.com/w
 
 In the [loading example](/inference/models/), use `Model("wandb:team/project/run123")` or paste the W&B or Forge link directly into [`Model()`](/api/model/#init-source). For a specific file uploaded to the run, use [`Model.load_many`](/api/model/#load_many) with `source="wandb:team/project/run123"` and `run_file="animals-model.zip"` in the same model entry.
 
+Append the same suffix to a shorthand reference, a W&B or Forge run URL, or a full package path such as `gdrive:backups/field-test/model.zip` when loading a model or passing training weights.
+
+| Run reference | Weights selected |
+| --- | --- |
+| `wandb:team/project/run123` or `wandb:team/project/run123/best` | Native best checkpoint, normally validation mAP for RF-DETR detection |
+| `wandb:team/project/run123/best_f1` | Highest validation F1 published by RF-DETR detection |
+| `wandb:team/project/run123/last` | Latest retained training state from a full upload |
+
+RF-DETR detection publishes each improvement in validation mAP or `val/F1` independently, even between scheduled uploads. Both winners contain only model weights and metadata. With full uploads, `model-run123-map` and `model-run123-f1` hold the winners and `model-run123` holds the recovery state. With weights-only uploads, `model-run123` holds the mAP winner. Local full ZIP backups keep all available checkpoints together. Each collection applies its own retention limit. An older run without F1 weights raises an error for `/best_f1`. Use a bare run or `/last` for full-state recovery. Both best selectors are for inference and fresh fine-tuning.
+
 To [finish an interrupted run](/training/checkpoints/#resume-from-wb-or-drive), pass the URL to [`resume`](/api/trainingsession/#init-resume). Leave [`wandb`](/api/trainingsession/#train-wandb) unset on both `session.train()` and [`TrainingSession`](/api/trainingsession/#init-wandb) to continue the same history and publish full checkpoints. Use `wandb=False` to download the checkpoint and keep subsequent training local.
 
 ## Google Drive backups

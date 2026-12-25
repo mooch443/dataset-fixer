@@ -404,12 +404,32 @@ def _heldout_breakdown_values(
     return {f"heldout_breakdown/{key}": value for key, value in values.items()}, None
 
 
-def _prune_checkpoint_artifacts(run: Any, *, sha256: str, keep_versions: int, timeout: int) -> None:
+def _log_model_artifact(selected, bundle, outcome, timeout, *, suffix=""):
+    """Wait for a confirmed artifact in a run-specific model collection."""
+    import wandb
+    if getattr(getattr(selected, "settings", None), "mode", None) in {"offline", "disabled", "dryrun"}:
+        raise RuntimeError("Offline W&B cannot confirm remote checkpoint publication")
+    metadata = {"sha256": bundle.sha256, "bundle_file": bundle.path.name}
+    model = bundle.manifest.get("model") or {}
+    if "latest_checkpoint" in model:
+        metadata["latest_checkpoint"] = bool(model["latest_checkpoint"])
+    if outcome is not None and outcome.selection_metric:
+        metadata.update(selection_metric=outcome.selection_metric, selected_epoch=outcome.selected_epoch,
+                        selection_value=outcome.selection_value)
+    item = wandb.Artifact(f"model-{selected.id}{suffix}", type="model", metadata=metadata)
+    item.add_file(str(bundle.path), name=bundle.path.name)
+    logged = selected.log_artifact(item, aliases=["latest"])
+    committed = logged.wait(timeout=timeout)
+    return committed
+
+
+def _prune_checkpoint_artifacts(run: Any, *, sha256: str, keep_versions: int, timeout: int,
+                                suffix: str = "", summary_key: str = "checkpoint_artifact") -> None:
     """Retire only older bundles from this run after verifying its replacement."""
     import wandb
 
-    prefix = f"{run.entity}/{run.project}/model-{run.id}:v"
-    current_ref = str(run.summary["checkpoint_artifact"])
+    prefix = f"{run.entity}/{run.project}/model-{run.id}{suffix}:v"
+    current_ref = str(run.summary[summary_key])
     if not current_ref.startswith(prefix) or not current_ref[len(prefix):].isdigit():
         raise ValueError("Checkpoint artifact does not belong to this run's model collection")
     current_version = int(current_ref[len(prefix):])
@@ -421,10 +441,12 @@ def _prune_checkpoint_artifacts(run: Any, *, sha256: str, keep_versions: int, ti
     # Complete pagination before deletion: changing a collection while paging
     # through it can skip versions. Run outputs exclude other runs' artifacts.
     artifacts = list(api.run(f"{run.entity}/{run.project}/{run.id}").logged_artifacts())
+    # Recovery-only uploads after resuming must never retire the previous winner.
+    protected = run.summary.get("best_map_artifact") or run.summary.get("best_model_artifact")
     older = {}
     for artifact in artifacts:
         reference = artifact.qualified_name
-        if artifact.type != "model" or not reference.startswith(prefix):
+        if artifact.type != "model" or not reference.startswith(prefix) or reference == protected:
             continue
         version = reference[len(prefix):]
         if not version.isdigit() or int(version) >= current_version or artifact.state != "COMMITTED":
@@ -479,17 +501,7 @@ def upload(
         upload_file = getattr(selected, "upload_file", None)
         artifact_ref = None
         if artifact:
-            import wandb
-            if getattr(getattr(selected, "settings", None), "mode", None) in {"offline", "disabled", "dryrun"}:
-                raise RuntimeError("Offline W&B cannot confirm remote checkpoint publication")
-            metadata = {"sha256": bundle.sha256, "bundle_file": bundle.path.name}
-            model = bundle.manifest.get("model") or {}
-            if "latest_checkpoint" in model:
-                metadata["latest_checkpoint"] = bool(model["latest_checkpoint"])
-            item = wandb.Artifact(f"model-{selected.id}", type="model", metadata=metadata)
-            item.add_file(str(bundle.path), name=bundle.path.name)
-            logged = selected.log_artifact(item, aliases=["latest"])
-            committed = logged.wait(timeout=timeout)
+            committed = _log_model_artifact(selected, bundle, outcome, timeout)
             artifact_ref = committed.qualified_name
             remote_url = getattr(committed, "url", None)
         elif callable(upload_file):
@@ -525,7 +537,15 @@ def upload(
         if artifact_ref:
             summary_values["checkpoint_artifact"] = artifact_ref
             if outcome is not None and outcome.checkpoint is not None:
-                summary_values["best_model_artifact"] = artifact_ref
+                if outcome.selection_metric == "val/mAP_50_95":
+                    previous = selected.summary.get("best_map_value")
+                    if previous is None or outcome.selection_value > previous or (
+                        outcome.selection_value == previous and outcome.selected_epoch == selected.summary.get("best_map_epoch")
+                    ):
+                        summary_values.update(best_model_artifact=artifact_ref, best_map_artifact=artifact_ref,
+                                              best_map_epoch=outcome.selected_epoch, best_map_value=outcome.selection_value)
+                else:
+                    summary_values["best_model_artifact"] = artifact_ref
         if outcome is not None:
             summary_values.update(
                 {

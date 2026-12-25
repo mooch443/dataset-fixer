@@ -318,7 +318,7 @@ def _validate_checkpoint(path: Path, manifest: Mapping[str, Any], *, progress: b
     return actual
 
 
-def _resolve_bundle(path: Path, *, name: str | None, progress: bool) -> ResolvedModelSource:
+def _resolve_bundle(path: Path, *, name: str | None, progress: bool, selector: str | None = None) -> ResolvedModelSource:
     extracted = extract_archive(path, category="models", progress=progress)
     manifest_path = _bundle_manifest(extracted.root)
     manifest = _read_json(manifest_path)
@@ -335,6 +335,14 @@ def _resolve_bundle(path: Path, *, name: str | None, progress: bool) -> Resolved
     manifest_root = manifest_path.parent
     geometry = _manifest_geometry(manifest, str(path))
     model_metadata = dict(manifest.get("model") or {})
+    if selector == "last":
+        if not model_metadata.get("latest_checkpoint"):
+            raise ValueError("No latest checkpoint in this bundle. Publish with wandb_contents='full'.")
+        model_metadata["checkpoint"] = model_metadata["latest_checkpoint"]
+    elif selector == "best_f1":
+        if not model_metadata.get("best_f1_checkpoint"):
+            raise FileNotFoundError("No best F1 checkpoint in this bundle")
+        model_metadata["checkpoint"] = model_metadata["best_f1_checkpoint"]
     run = dict(manifest.get("run") or {})
     configured_name = first_value(
         name,
@@ -433,7 +441,7 @@ def _resolve_bundle(path: Path, *, name: str | None, progress: bool) -> Resolved
             for value in manifest_root.rglob(Path(checkpoint_name).name)
             if value.is_file()
         ]
-        if not candidates and Path(checkpoint_name).name != "best.pt":
+        if selector != "last" and not candidates and Path(checkpoint_name).name != "best.pt":
             candidates = [value for value in manifest_root.rglob("best.pt") if value.is_file()]
         source_path = _one(candidates, "Ultralytics checkpoint")
         _validate_checkpoint(source_path, manifest, progress=progress)
@@ -475,7 +483,10 @@ def is_wandb_reference(value: str) -> bool:
     return value.startswith("wandb:") or _WANDB_URL.match(value) is not None
 
 
-def normalize_wandb_run(value: str, *, run: Any = None) -> str:
+_CHECKPOINT_SELECTORS = {"best", "best_f1", "last"}
+
+
+def _wandb_reference(value: str, *, run: Any = None) -> tuple[str, str | None]:
     raw = value.strip()
     if raw.startswith("wandb:"):
         raw = raw.removeprefix("wandb:").strip("/")
@@ -484,7 +495,11 @@ def normalize_wandb_run(value: str, *, run: Any = None) -> str:
         path = parsed.path.removeprefix("/wandb/") if parsed.hostname == "forge.coreweave.com" else parsed.path
         parts = [part for part in path.split("/") if part]
     else:
-        parts = [part for part in raw.split("/") if part]
+        parts = [part for part in urlparse(raw).path.split("/") if part]
+    selector = None
+    run_length = 4 if parts[2:3] == ["runs"] else 3
+    if len(parts) > run_length and parts[-1] in _CHECKPOINT_SELECTORS:
+        selector = parts.pop()
     if len(parts) >= 4 and parts[2] == "runs":
         parts = [parts[0], parts[1], parts[3]]
     if len(parts) != 3 or parts[-1] == "runs":
@@ -492,7 +507,11 @@ def normalize_wandb_run(value: str, *, run: Any = None) -> str:
             "W&B source must be wandb:entity/project/run-id or a full run URL"
         )
     parts[2] = str(getattr(run, "id", "") or parts[2]).strip()
-    return "/".join(parts)
+    return "/".join(parts), selector
+
+
+def normalize_wandb_run(value: str, *, run: Any = None) -> str:
+    return _wandb_reference(value, run=run)[0]
 
 
 def wandb_run_url(source: str, *, run: Any = None) -> str:
@@ -588,7 +607,7 @@ def _best_only_bundle(path: Path) -> bool:
 
 def _best_artifacts(run: Any) -> list[str]:
     summary = dict(getattr(run, "summary", {}) or {})
-    artifact_ref = summary.get("best_model_artifact") or summary.get("checkpoint_artifact")
+    artifact_ref = summary.get("best_map_artifact") or summary.get("best_model_artifact") or summary.get("checkpoint_artifact")
     if artifact_ref is None and callable(getattr(run, "logged_artifacts", None)):
         try:
             best_artifacts = [a for a in run.logged_artifacts() if a.type == "model" and "best" in a.aliases]
@@ -615,11 +634,21 @@ def _download_wandb(
         raise ImportError(
             "Loading wandb: model sources requires W&B; reinstall dataset-fixer"
         ) from exc
-    run_path = normalize_wandb_run(reference)
+    run_path, selector = _wandb_reference(reference)
+    if selector and requested is not None:
+        raise ValueError("Choose either a W&B checkpoint selector or run_file")
+    if for_resume and selector in {"best", "best_f1"}:
+        raise ValueError("Use weights= for selected best weights, or resume= with a bare run or /last")
+    for_resume = for_resume or selector == "last"
     api = sdk.Api()
     run = api.run(run_path)
     refs = []
-    if requested is None:
+    if selector == "best_f1":
+        ref = run.summary.get("best_f1_artifact")
+        if not ref:
+            raise FileNotFoundError(f"No best F1 checkpoint was published for {run_path}")
+        refs = [ref]
+    elif requested is None:
         refs = _resume_artifacts(run, run_path) if for_resume else _best_artifacts(run)
     for ref in refs:
         artifact = api.artifact(str(ref))
@@ -969,16 +998,23 @@ def resolve_model_source(
     if not isinstance(source, (str, Path)):
         raise TypeError("weights must be a model path, W&B reference, or dataset-fixer Model")
     raw = str(source)
+    selector = None
     run = None
     if is_wandb_reference(raw):
-        source_key = f"wandb:{normalize_wandb_run(raw)}"
+        run_path, selector = _wandb_reference(raw)
+        suffix = f"/{selector}" if selector else ""
+        source_key = f"wandb:{run_path}{suffix}"
         path, run = _download_wandb(source_key, requested=run_file, progress=progress, for_resume=for_resume)
         if for_resume and run is not None:
             # Use the actual run ID even when the supplied reference was an alias.
-            source_key = f"wandb:{normalize_wandb_run(source_key, run=run)}"
+            source_key = f"wandb:{normalize_wandb_run(source_key, run=run)}{suffix}"
         resolved_name = name or source_key
     else:
         source_key = raw
+        package, _, tail = raw.rstrip("/").rpartition("/")
+        if package.lower().endswith(".zip") and tail in _CHECKPOINT_SELECTORS:
+            selector = tail
+            source = package
         path = filesystem_path(source).resolve()
         if not path.exists():
             raise FileNotFoundError(path)
@@ -1077,7 +1113,9 @@ def resolve_model_source(
             )
         )
     if path.suffix.lower() == ".zip":
-        resolved = _resolve_bundle(path, name=resolved_name, progress=progress)
+        resolved = _resolve_bundle(path, name=resolved_name, progress=progress, selector=selector)
+        if selector:
+            source_metadata["checkpoint_selector"] = selector
         resolved = replace(resolved, manifest={**resolved.manifest, **source_metadata})
         options = dict(resolved.options)
         if created_at := _creation_time(resolved.manifest, run=run):
@@ -1088,6 +1126,8 @@ def resolve_model_source(
         resolved = resolve_model_source(path.parent, name=resolved_name, progress=progress)
         return replace(resolved, options={**resolved.options, "checkpoint": path.name},
                        manifest={**resolved.manifest, **source_metadata}, source=source_key)
+    if selector == "last" and path.name not in {"last.pt", "last.ckpt", "last.pth"}:
+        raise ValueError("No latest checkpoint in this W&B run")
     if path.suffix.lower() in {".pt", ".pth", ".ckpt"}:
         # A detached cache copy would hide adjacent metadata and args.yaml.
         # ZIPs use extract_archive's own cache, and folds stay with plans.json.

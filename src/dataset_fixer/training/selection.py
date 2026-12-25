@@ -93,7 +93,9 @@ def select(dataset, *, type=None, version=None, s=None, model_type=None, weights
             raise ValueError(f"Checkpoint task {saved_task} does not match dataset task {task}")
         meta = dict(resolved.manifest)
         model_meta = dict(meta.get("model") or {})
-        if weights is not None and model_meta.get("selection_role", "best") != "best":
+        if resume is not None and meta.get("checkpoint_selector") in {"best", "best_f1"}:
+            raise ValueError("Use weights= for selected best weights, or resume= with a bare package or /last")
+        if weights is not None and meta.get("checkpoint_selector") != "last" and model_meta.get("selection_role", "best") != "best":
             raise ValueError("This run has recovery weights only; no best checkpoint was selected")
         schema = meta.get("dataset_schema") or dict(meta.get("model") or {}).get("dataset_schema")
         if schema and schema != dataset_schema(dataset):

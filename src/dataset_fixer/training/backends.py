@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 
@@ -92,6 +93,10 @@ def weights_checkpoint(source, family, destination):
         ModelTypes.NNUNET: ("optimizer_state", "grad_scaler_state"),
         ModelTypes.ID: ("optimizer_states", "lr_schedulers", "native_amp_scaling_state"),
     }[family]
+    if family == ModelTypes.RFDETR and saved.get("model") is not None:
+        # Intermediate native winners can include a second EMA network in
+        # Lightning callback state. Only the scored model belongs in a winner.
+        training_keys += ("callbacks", "loops", "state_dict", "ema_model", "model_ema", "global_step")
     if not any(saved.get(key) is not None for key in training_keys):
         return source  # Native RF-DETR best weights are already stripped.
     for key in training_keys:
@@ -482,6 +487,44 @@ def train_rfdetr(result, prepared, augmentations):
             if callback not in trainer.callbacks:
                 trainer.callbacks.append(callback)
     class Publish(Checkpoint):
+        def on_validation_end(self, trainer, pl_module):
+            if not trainer.is_global_zero or trainer.sanity_checking or result.selection.task != "detect":
+                return
+            score = trainer.callback_metrics.get("val/F1")
+            if score is None or not math.isfinite(float(score)):
+                return
+            # A resumed W&B run can already own a better checkpoint from an earlier process.
+            previous = result.best_f1
+            if previous is not None and float(score) <= previous.selection_value:
+                return
+            if previous is None and result.wandb_run is not None:
+                summary = result.wandb_run.summary
+                if summary.get("best_f1_artifact") and float(score) <= summary["best_f1_value"]:
+                    return
+            from ..bundle import Outcome
+            import torch
+            # val/F1 follows validation_step: EMA-only in new RF-DETR, live
+            # weights with eval_base_model=True and in legacy releases.
+            state = None
+            if not getattr(tc, "eval_base_model", True):
+                ema = next((c for c in trainer.callbacks if hasattr(c, "get_ema_model_state_dict")), None)
+                if ema is not None:
+                    state = ema.get_ema_model_state_dict()
+            if state is None:
+                state = getattr(pl_module.model, "_orig_mod", pl_module.model).state_dict()
+            path = Path(tc.output_dir) / "checkpoint_best_f1.pth"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp = path.with_suffix(".partial")
+            try:
+                torch.save(dict(model=state, args=tc.model_dump(mode="json"), model_name=variant.__name__,
+                                model_config=mc.model_dump(mode="json"), dataset_schema=dataset_schema(result.dataset),
+                                epoch=trainer.current_epoch), temp)
+                temp.replace(path)
+            finally:
+                temp.unlink(missing_ok=True)
+            result.best_f1 = Outcome(checkpoint=path, selected_epoch=trainer.current_epoch,
+                                     selection_metric="val/F1", selection_value=float(score))
+
         def on_save_checkpoint(self, trainer, pl_module, checkpoint):
             checkpoint.update(model_config=mc.model_dump(mode="json"), model_name=variant.__name__,
                               dataset_schema=dataset_schema(result.dataset), args=tc.model_dump(mode="json"))
@@ -514,7 +557,8 @@ def train_rfdetr(result, prepared, augmentations):
             best = best or _existing(root / "checkpoint_best_regular.pth")
             metrics = {k: float(v) for k, v in trainer.callback_metrics.items() if hasattr(v, "numel") and v.numel() == 1}
             metric = {"pose": "val/keypoint_map_50_95", "segment": "val/segm_mAP_50_95", "detect": "val/mAP_50_95"}[result.selection.task]
-            result._capture(trainer, Checkpoints(best, _existing(root / "last.ckpt"), trainer.current_epoch, metric,
+            epoch = max(0, trainer.current_epoch - int(final))
+            result._capture(trainer, Checkpoints(best, _existing(root / "last.ckpt"), epoch, metric,
                                                ema_score if use_ema else regular_score), metrics, final=final)
     # Always keep one native full-state writer after the custom best-weight
     # writer. RF-DETR omits its last.ckpt callback when checkpoint_interval=1.
