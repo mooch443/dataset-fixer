@@ -985,10 +985,23 @@ def test_real_lightning_adapter_keeps_resumable_current_epoch(pose, tmp_path, mo
                             backend_options={"model": {"pretrain_weights": None}, "checkpoint_interval": interval})
     full = not detect or interval == 10
     options = df.CheckpointConfig(wandb_contents="full" if full else "best", wandb_upload=upload,
-                                  every_n_epochs=10 if detect else 1)
-    result = df.train(pose, type=df.ModelTypes.RFDETR, config=cfg, wandb=df.WandbConfig(run=run),
-                      checkpointing=options)
+                                  every_n_epochs=10 if detect else 1, backup_dir=tmp_path / "drive" if detect else None)
+    backups = []
+    def observe(event):
+        if detect and event.name == "epoch_end":
+            assert len(list(cfg.output_dir.glob("snapshots/*/last.ckpt"))) == 1
+        if detect and event.name in ("epoch_end", "train_end"):
+            assert not any(a.metadata.get("latest_checkpoint") for a in run.artifacts)
+            if event.name == "epoch_end":
+                with zipfile.ZipFile(tmp_path / "drive/native-training/model.zip") as archive:
+                    backups.append(torch.load(io.BytesIO(archive.read("weights/last.ckpt")), weights_only=False)["epoch"])
+    with df.TrainingSession(checkpointing=options, wandb=df.WandbConfig(run=run)) as session:
+        result = session.train(pose, type=df.ModelTypes.RFDETR, config=cfg, callbacks=[observe])
+        if detect:
+            assert not any(a.metadata.get("latest_checkpoint") for a in run.artifacts)
     if detect:
+        assert backups == [0, 1, 2, 2]
+        assert sum(bool(a.metadata.get("latest_checkpoint")) for a in run.artifacts) == int(full)
         assert run.summary["best_f1_epoch"] == 1
         assert run.summary["best_map_epoch"] == 2
         assert run.summary["best_f1_value"] == pytest.approx(.9)

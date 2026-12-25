@@ -121,7 +121,9 @@ class CheckpointConfig(Printable):
             uploads resumable state. Automatic W&B run continuation and filesystem
             backups always retain full state.
         wandb_upload: 'interval' uploads at every_n_epochs; 'best' uploads each
-            newly selected best immediately. Finalization still publishes reports.
+            newly selected best immediately. RF-DETR detection uploads full recovery
+            state only at session close. In 'best' mode either mAP or F1 improvement
+            triggers a configured filesystem backup, as does session close.
     """
     backup_dir: str | Path | None = None
     every_n_epochs: int = 1

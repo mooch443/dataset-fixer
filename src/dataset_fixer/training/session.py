@@ -258,6 +258,27 @@ class TrainingResult(Printable):
         for callback in self.callbacks:
             callback(event)
 
+    def _retire_snapshots(self):
+        retained = {path.relative_to(self.output_dir / "snapshots").parts[0]
+                    for path in (self.best_weights, self.resumable_checkpoint) if path}
+        for directory in ("snapshots", "upload-weights"):
+            for folder in (self.output_dir / directory).glob("*"):
+                if folder.name not in retained:
+                    shutil.rmtree(folder)
+
+    def _snapshot(self, path):
+        if not path.is_file():
+            raise FileNotFoundError(f"Checkpoint provider returned an incomplete write: {path}")
+        digest = sha256_progress(path, progress=False)
+        relative = Path(f"fold_{self.metadata.get('fold', 0)}") / path.name if self.selection.family == ModelTypes.NNUNET else Path(path.name)
+        snapshot = self.output_dir / "snapshots" / digest / relative
+        if not snapshot.exists():
+            verified_copy(path, snapshot)
+        if self.selection.family == ModelTypes.NNUNET:
+            for key in ("plans.json", "dataset.json"):
+                verified_copy(Path(self.metadata["model_folder"]) / key, snapshot.parent.parent / key)
+        return snapshot
+
     def _capture(self, trainer, checkpoints, metrics=None, *, final=False):
         """Called strictly after native writers. Immutable snapshots survive stripping."""
         if self.checkpoint_provider is not None:
@@ -265,17 +286,8 @@ class TrainingResult(Printable):
         paths = {role: filesystem_path(path) for role, path in (("best", checkpoints.best), ("latest", checkpoints.latest)) if path is not None}
         frozen = {}
         for role, path in paths.items():
-            if not path.is_file():
-                raise FileNotFoundError(f"Checkpoint provider returned an incomplete write: {path}")
-            digest = sha256_progress(path, progress=False)
-            relative = Path(f"fold_{self.metadata.get('fold', 0)}") / path.name if self.selection.family == ModelTypes.NNUNET else Path(path.name)
-            snapshot = self.output_dir / "snapshots" / digest / relative
-            if not snapshot.exists():
-                verified_copy(path, snapshot)
-            if self.selection.family == ModelTypes.NNUNET:
-                for key in ("plans.json", "dataset.json"):
-                    verified_copy(Path(self.metadata["model_folder"]) / key, snapshot.parent.parent / key)
-            frozen[role] = snapshot
+            frozen[role] = self._snapshot(path)
+        previous_selection = self._best_selection
         previous_best = self.best_weights
         self.best_weights = frozen.get("best", self.best_weights)
         if self.best_weights and (self.best_epoch is None or self.best_value != checkpoints.value
@@ -302,10 +314,19 @@ class TrainingResult(Printable):
                 run.log({"epoch": checkpoints.epoch, **aliases, **current})
         self.auxiliary_files.update(checkpoints.files)
         self._emit("checkpoint_saved", trainer=trainer, epoch=checkpoints.epoch, checkpoints=self.checkpoints, metrics=self.metrics)
-        if final or self._best_upload_pending or (checkpoints.epoch is not None and (checkpoints.epoch + 1) % self.checkpoint_config.every_n_epochs == 0):
+        options = self.checkpoint_config
+        scheduled = checkpoints.epoch is not None and (checkpoints.epoch + 1) % options.every_n_epochs == 0
+        if checkpoints.metric == "val/mAP_50_95":
+            improved = self._best_selection != previous_selection or (
+                self.best_f1 is not None and self.best_f1.selected_epoch == checkpoints.epoch
+            )
+            scheduled = improved or (scheduled and options.wandb_upload == "interval")
+        if final or self._best_upload_pending or scheduled:
             self._publish()
         else:
             self._publish_winner("f1", self.best_f1)
+            if checkpoints.metric == "val/mAP_50_95":
+                self._retire_snapshots()
 
     def evaluate(self, *, samples=32, plots=6, split="val", rejection=None):
         """Bounded evaluation through the existing comparison and rendering APIs.
@@ -497,7 +518,17 @@ class TrainingResult(Printable):
                 self.copied_digest = digest
             except Exception as exc:
                 warnings.warn(f"Checkpoint backup failed: {exc}")
-        if _run_available(self.wandb_run) and (final or self.checkpoint_config.wandb_upload == "interval" or self._best_upload_pending):
+        # Only session.finish() publishes RF-DETR detection recovery state.
+        # Native fit completion may still be followed by evaluation or an error.
+        defer_recovery = not final and self.checkpoints.metric == "val/mAP_50_95" and (
+            separate_map or self.best_weights is None
+        )
+        if defer_recovery and _run_available(self.wandb_run):
+            from ..wandb import configure
+            configure(self.wandb_run, self.bundle_config)
+            if winners_safe:
+                self._uploaded_best = self._best_selection
+        elif _run_available(self.wandb_run) and (final or self.checkpoint_config.wandb_upload == "interval" or self._best_upload_pending):
             from ..wandb import configure, upload
             previous_upload = self.wandb_bundle
             self.wandb_bundle = None
@@ -531,7 +562,7 @@ class TrainingResult(Printable):
                     self._uploaded_best = self._best_selection
             except Exception as exc:
                 warnings.warn(f"Checkpoint upload failed: {exc}")
-        safe = (has_checkpoint and (not _run_available(self.wandb_run) or (
+        safe = (has_checkpoint and (defer_recovery or not _run_available(self.wandb_run) or (
                     self.wandb_bundle is not None and self.uploaded_digest == self.wandb_bundle.sha256))
                 and (not self.checkpoint_config.backup_dir or self.copied_digest == digest))
         if safe:
@@ -547,12 +578,7 @@ class TrainingResult(Printable):
                                   "cleanup will retry on publication or session.finish().", RuntimeWarning)
             # Keep immutable files during publication, then retire superseded
             # local copies. Long Colab runs must not accumulate two models/epoch.
-            retained = {path.relative_to(self.output_dir / "snapshots").parts[0]
-                        for path in (self.best_weights, self.resumable_checkpoint) if path}
-            for directory in ("snapshots", "upload-weights"):
-                for folder in (self.output_dir / directory).glob("*"):
-                    if folder.name not in retained:
-                        shutil.rmtree(folder)
+            self._retire_snapshots()
             bundles = {self.bundle.path}
             if self.wandb_bundle is not None:
                 bundles.add(self.wandb_bundle.path)

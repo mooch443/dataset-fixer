@@ -487,6 +487,28 @@ def train_rfdetr(result, prepared, augmentations):
             if callback not in trainer.callbacks:
                 trainer.callbacks.append(callback)
     class Publish(Checkpoint):
+        saved_step = 0
+
+        def on_exception(self, trainer, pl_module, exception):
+            # Lightning invokes this before teardown for Ctrl+C and SIGTERM.
+            # Do not enter a distributed checkpoint barrier during shutdown.
+            if (not isinstance(exception, (KeyboardInterrupt, SystemExit)) or trainer.world_size != 1
+                    or trainer.global_step <= self.saved_step or result.selection.task != "detect"
+                    or result.checkpoint_provider is not None):
+                return
+            import tempfile
+            import warnings
+            from dataclasses import replace
+            try:
+                with tempfile.TemporaryDirectory(dir=result.output_dir) as folder:
+                    path = Path(folder) / "last.ckpt"
+                    trainer.save_checkpoint(str(path))
+                    result.resumable_checkpoint = result._snapshot(path)
+                    result.checkpoints = replace(result.checkpoints, latest=result.resumable_checkpoint,
+                                                 epoch=trainer.current_epoch, metric="val/mAP_50_95")
+            except Exception as error:
+                warnings.warn(f"Interrupted checkpoint failed. Keeping the last complete snapshot: {error}")
+
         def on_validation_end(self, trainer, pl_module):
             if not trainer.is_global_zero or trainer.sanity_checking or result.selection.task != "detect":
                 return
@@ -536,6 +558,7 @@ def train_rfdetr(result, prepared, augmentations):
         def on_train_epoch_end(self, trainer, pl_module):
             if trainer.is_global_zero:
                 self.save(trainer)
+                self.saved_step = trainer.global_step
                 result._emit("epoch_end", trainer=trainer, epoch=trainer.current_epoch, metrics=result.metrics)
 
         def on_fit_end(self, trainer, pl_module):
