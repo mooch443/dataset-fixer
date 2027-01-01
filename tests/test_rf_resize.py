@@ -385,3 +385,76 @@ def test_timed_freeze_is_distinct_from_permanent():
                             _get_backbone_encoder_layers=lambda: torch.nn.ModuleList([torch.nn.Linear(1, 1)]))
     with pytest.raises(ValueError, match="exceeds"):
         callback.setup(SimpleNamespace(world_size=1), SimpleNamespace(model=model), "fit")
+
+
+@pytest.mark.parametrize("size,flip_idx", [((320, 180), [0, 1, 2]), ((180, 320), [1, 0, 2])])
+def test_rectangular_pose_alignment(tmp_path, size, flip_idx):
+    """Check actual pixels, landmark identities, visibility and native OKS coordinates."""
+    import albumentations as A
+    from PIL import ImageDraw
+    from rfdetr.config import KeypointTrainConfig
+    from dataset_fixer.training.preview import _annotations, _rf_pixels
+
+    row = "0 .5 .5 .8 .8 .25 .25 2 .65 .75 1 0 0 0"
+    root = make_yolo_dataset(tmp_path / "pose", task="pose", size=size, names=["animal"],
+                             train_rows=[row], val_rows=[row],
+                             extra={"kpt_shape": [3, 3], "flip_idx": flip_idx})
+    for path in root.rglob("*.jpg"):
+        image = Image.new("RGB", size)
+        draw = ImageDraw.Draw(image)
+        for (x, y), color in zip([(.25, .25), (.65, .75)], ["red", "lime"]):
+            # A continuous landmark at x lies between pixel columns x-1 and x.
+            cx, cy = round(x * size[0]), round(y * size[1])
+            draw.ellipse((cx-6, cy-6, cx+5, cy+5), fill=color)
+        image.save(path, quality=100)
+    ds = df.Dataset.open(root, progress=False)
+    cfg = df.TrainingConfig(resolution=288, device="cpu", batch_size=1, workers=0, epochs=1,
+                            output_dir=tmp_path / "run", backend_options=dict(
+                                resize_mode="rectangular", model={"pretrain_weights": None}))
+    run = SimpleNamespace(dataset=ds, selection=select(ds, type=df.ModelTypes.RFDETR, config=cfg),
+                          config=cfg, auxiliary_files={})
+    prepared = prepare_data(run)
+    aug = [A.HorizontalFlip(p=1)]
+    variant, mc, opts = rfdetr_configs(run.selection, cfg, prepared, aug)
+    tc = rfdetr_train_config(variant, dataset_dir=str(prepared.location), dataset_file="yolo", **opts)
+    assert isinstance(tc, KeypointTrainConfig)
+    data = rfdetr_data_module(mc, tc)
+    data.setup("fit")
+    for native in (data._dataset_train, data._dataset_val, _rf_preview_dataset(run, prepared, aug)):
+        tensor, target = native[0]
+        pixels = _rf_pixels(tensor)
+        height, width = pixels.shape[:2]
+        assert (width, height) == ((288, 168) if size[0] == 320 else (168, 288))
+        assert target["orig_size"].tolist() == [height, width]
+        annotation, = _annotations(target, width, height)
+        points = np.array(annotation.keypoints)
+        np.testing.assert_array_equal(points[2], [0, 0, 0])
+        validation = native is data._dataset_val
+        if validation:
+            truth, = native.coco.anns.values()
+            np.testing.assert_allclose(points.ravel(), truth["keypoints"], atol=.001)
+        for i in range(2):
+            channel = i if validation else flip_idx[i]
+            x, y, visibility = points[i]
+            assert visibility == 2 - channel
+            yy, xx = np.where(pixels[:, :, channel] > 200)
+            np.testing.assert_allclose([x, y], [xx.mean()+.5, yy.mean()+.5], atol=.5)
+            px, py = [(.25, .25), (.65, .75)][channel]
+            w, h = (288, 162) if size[0] == 320 else (162, 288)
+            expected = [(px if validation else 1-px)*w+(width-w)//2, py*h+(height-h)//2]
+            np.testing.assert_allclose([x, y], expected, atol=.001)
+
+
+def test_rectangular_pose_predict(tmp_path):
+    from dataset_fixer.training.rf_resize import AspectResize
+
+    path = tmp_path / "pose.png"
+    Image.new("RGB", (320, 180)).save(path)
+    def predict(image, **kwargs):
+        assert image.size == (288, 168)
+        return SimpleNamespace(data={"xyxy": np.array([[9, 12, 279, 156]])},
+                               xy=np.array([[[72., 43.5], [180., 124.5]]]), keypoint_confidence=[[.8, .9]])
+
+    result, boxes = AspectResize("rectangular", 288, 24).predict(SimpleNamespace(predict=predict), path, .2)
+    np.testing.assert_allclose(boxes, [[10, 10, 310, 170]])
+    np.testing.assert_allclose(result.xy, [[[80, 45], [200, 135]]])

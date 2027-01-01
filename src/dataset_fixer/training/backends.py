@@ -274,8 +274,8 @@ def rfdetr_configs(selection, config, prepared, augmentations):
                          and key not in {"dataset_dir", "output_dir", "dataset_file", "wandb", "resume"}}
         options = {**saved_options, **options}
     if mode != "native":
-        if selection.task != "detect" or "scale_jitter" not in fields or "do_random_resize_via_padding" in fields:
-            raise ValueError("Aspect-preserving resize_mode requires RF-DETR 1.13.2 or newer for detection")
+        if selection.task not in {"detect", "pose"} or "scale_jitter" not in fields or "do_random_resize_via_padding" in fields:
+            raise ValueError("Aspect-preserving resize_mode requires RF-DETR 1.13.2 or newer for detection or pose")
         if options.get("multi_scale") is False:
             options["multi_scale"] = "off"
         for key, value in dict(multi_scale="off", square_resize_div_64=False, scale_jitter=False,
@@ -324,7 +324,14 @@ def rfdetr_configs(selection, config, prepared, augmentations):
             raise ValueError("RF-DETR pose requires augmentation_backend='cpu'; other backends would discard keypoint handling")
         schema = infer_yolo_keypoint_schema(prepared.data_yaml)
         model_values.update(num_classes=len(schema.class_names), num_keypoints_per_class=schema.num_keypoints_per_class)
-        options.update(class_names=schema.class_names, keypoint_flip_pairs=schema.keypoint_flip_pairs,
+        pairs = schema.keypoint_flip_pairs
+        if schema.flip_idx:
+            if any(schema.flip_idx[j] != i for i, j in enumerate(schema.flip_idx)):
+                raise ValueError("Pose flip_idx must return each landmark to itself after two flips")
+            # RF-DETR disables horizontal flips for an empty list. A self-pair
+            # encodes an explicitly declared identity permutation without swapping joints.
+            pairs = pairs or [0, 0]
+        options.update(class_names=schema.class_names, keypoint_flip_pairs=pairs,
                        keypoint_oks_sigmas=schema.keypoint_oks_sigmas, augmentation_backend="cpu")
     else:
         import yaml
@@ -379,8 +386,10 @@ def rfdetr_configs(selection, config, prepared, augmentations):
 
 def rfdetr_train_config(variant, **values):
     if "resize_mode" in values:
-        from .rf_resize import AspectTrainConfig
-        return AspectTrainConfig(**values)
+        from .rf_resize import AspectPoseConfig, AspectTrainConfig
+        from rfdetr.config import KeypointTrainConfig
+        config = AspectPoseConfig if issubclass(variant._train_config_class, KeypointTrainConfig) else AspectTrainConfig
+        return config(**values)
     return variant._train_config_class(**values)
 
 

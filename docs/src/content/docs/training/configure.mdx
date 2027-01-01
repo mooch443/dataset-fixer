@@ -41,7 +41,7 @@ Each [training script](/training/train/#fit-the-model) includes its own copy of 
     <details>
     <summary>Adjust the learning rate or log validation loss</summary>
 
-    For RGB detection with RF-DETR 1.13.2 or 1.14.0, set `"resize_mode"` in [backend options](/api/trainingconfig/#backend_options) to control the input shape.
+    For RGB detection or pose with RF-DETR 1.13.2 or 1.14.0, set `"resize_mode"` in [backend options](/api/trainingconfig/#backend_options) to control the input shape.
 
     - `"native"` (default) leaves RF-DETR's resizing and multiscale settings unchanged.
     - `"letterbox"` fits the longest edge to the resolution and centers the image on a square canvas.
@@ -49,7 +49,7 @@ Each [training script](/training/train/#fit-the-model) includes its own copy of 
 
     RF-DETR 1.14 resizes directly to a fixed height and width when given a pair. Its proportional pipeline caps the long edge at 1333 pixels. Dataset-fixer uses RF-DETR’s resize transform with per-image dimensions and centers the result on a padded canvas to preserve your requested long edge. Both opt-in modes use CPU transforms, disable native multiscale and scale jitter, and reject conflicting settings. The model can still train on a GPU. Custom transforms can still change proportions, so use `keep_ratio=True` for uniform affine scaling. Previews and validation use the same resizing as training.
 
-    Use `weights=` and specify the desired mode when changing geometry. Full-state `resume=` restores the saved mode. Dataset-fixer reads the mode from the checkpoint during prediction and maps boxes back to source coordinates. With RF-DETR 1.14, rectangular prediction on CUDA and FP16-capable Metal uses native FP16 snapshots without compilation. Each snapshot receives the exact padded height and width. The last two shapes are cached per device and resolution. CPU and earlier releases use dynamic prediction by default.
+    Use `weights=` and specify the desired mode when changing geometry. Full-state `resume=` restores the saved mode. Dataset-fixer reads the mode from the checkpoint during prediction and maps boxes and pose keypoints back to source coordinates. With RF-DETR 1.14, rectangular prediction on CUDA and FP16-capable Metal uses native FP16 snapshots without compilation. Each snapshot receives the exact padded height and width. The last two shapes are cached per device and resolution. CPU and earlier releases use dynamic prediction by default.
 
     For frequently changing shapes, pass `settings={"rectangular_inference": "dynamic"}` to `df.Model` or `model.predict` to avoid rebuilding snapshots. Dynamic prediction keeps FP32 weights and uses FP16 autocast on supported GPUs. Use `"fixed"` to require snapshots on 1.14, or `"auto"` for the default. On Metal, `"mps_autocast": False` keeps FP32 and selects dynamic prediction in automatic mode. Prediction caches distinguish these strategies. External clients must reproduce the preprocessing and box mapping themselves.
 
