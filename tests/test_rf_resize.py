@@ -458,3 +458,24 @@ def test_rectangular_pose_predict(tmp_path):
     result, boxes = AspectResize("rectangular", 288, 24).predict(SimpleNamespace(predict=predict), path, .2)
     np.testing.assert_allclose(boxes, [[10, 10, 310, 170]])
     np.testing.assert_allclose(result.xy, [[[80, 45], [200, 135]]])
+
+
+def test_decoder_encoder_schedules_restore_independently(tmp_path):
+    from dataclasses import replace
+    run = setup_run(tmp_path, "rectangular")
+    options = dict(freeze_decoder=2, trainable_decoder_blocks=1, freeze_encoder=1)
+    cfg = replace(run.config, backend_options={"model": options})
+    _, mc, opts = rfdetr_configs(run.selection, cfg, run.prepared, {})
+    callbacks = opts["native_callbacks"]
+    assert [cb.state_key for cb in callbacks] == ["encoder_schedule", "decoder_schedule"]
+    assert options["freeze_decoder"] == 2 and "freeze_decoder" not in mc.model_dump()
+    saved = dict(model_name="RFDETRNano", model_config=mc.model_dump(), args={"resize_mode": "rectangular"})
+    for cb in callbacks:
+        cb.on_save_checkpoint(None, None, saved)
+    path = tmp_path / "last.ckpt"
+    torch.save(saved, path)
+    resume = replace(run.selection, resume=path)
+    _, _, restored = rfdetr_configs(resume, replace(cfg, backend_options={}), run.prepared, {})
+    assert [cb.plan for cb in restored["native_callbacks"]] == [cb.plan for cb in callbacks]
+    with pytest.raises(ValueError, match="weights="):
+        rfdetr_configs(resume, replace(cfg, backend_options={"model": {"freeze_decoder": 3}}), run.prepared, {})

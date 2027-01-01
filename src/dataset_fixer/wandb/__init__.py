@@ -204,16 +204,16 @@ def _values(config: Config | Mapping[str, Any]) -> tuple[dict[str, Any], list[st
         if config.framework == "rfdetr" and config.model.get("model_config"):
             model = config.model["model_config"]
             # The Lightning schedule overrides the native boolean, including on resume.
-            plan = config.model.get("encoder_schedule") or {}
-            freeze = plan.get("freeze_encoder", model.get("freeze_encoder", False))
             for key, value in model.items():
                 if key not in {"pretrain_weights", "model_name"}:
                     values.setdefault(key, value)
-            values.update(
-                rfdetr_variant=config.model.get("model_name"),
-                freeze_encoder=freeze,
-                trainable_encoder_blocks=plan.get("trainable_encoder_blocks") or (0 if freeze is True else "all"),
-            )
+            values["rfdetr_variant"] = config.model.get("model_name")
+            for part in ("encoder", "decoder"):
+                plan = config.model.get(f"{part}_schedule") or {}
+                flag, limit = f"freeze_{part}", f"trainable_{part}_blocks"
+                freeze = plan.get(flag, model.get(flag, False))
+                values[flag] = freeze
+                values[limit] = plan.get(limit) or (0 if freeze is True else "all")
     else:
         values = dict(config)
         if not values.get("dataset_source"):

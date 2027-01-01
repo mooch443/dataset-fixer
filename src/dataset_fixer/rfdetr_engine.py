@@ -77,7 +77,7 @@ def checkpoint_metadata(path: Path, *, checkpoint: dict[str, Any] | None = None)
     return {"framework": "rfdetr", "task": task, "model_name": name, "model_config": config, "checkpoint_schema": schema,
             "class_names": args.get("class_names"), "epoch": saved.get("epoch"),
             "dataset_schema": saved.get("dataset_schema"), "training_config": args,
-            "encoder_schedule": saved.get("encoder_schedule")}
+            "encoder_schedule": saved.get("encoder_schedule"), "decoder_schedule": saved.get("decoder_schedule")}
 
 
 def resolution_overrides(config: dict, resolution: int | None) -> dict:

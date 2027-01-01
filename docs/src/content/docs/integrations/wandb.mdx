@@ -27,7 +27,7 @@ To publish a run, [sign in to W&B](https://docs.wandb.ai/models/ref/cli/wandb-lo
 
 RF-DETR writes resolved model and training settings to the run configuration at startup, including schedules restored by `resume=`. Filter runs by `rfdetr_variant`, `freeze_encoder`, `trainable_encoder_blocks` and the configured `extra_positive_fraction` and `extra_negative_fraction`. The checkpoint path from `pretrain_weights` is excluded.
 
-For example, `freeze_encoder=10` and `trainable_encoder_blocks=3` means the last three blocks start training in epoch 11. The block field shows `all` for unrestricted training and `0` for a permanently frozen encoder. Plot `train/encoder_frozen` (1 while frozen) and `train/encoder_trainable_params` to verify the transition. The configured `lr_encoder` can stay nonzero throughout.
+For example, `freeze_encoder=10` and `trainable_encoder_blocks=3` means the last three blocks start training in epoch 11. The block field shows `all` for unrestricted training and `0` for a permanently frozen encoder. Plot `train/encoder_frozen` (1 while frozen) and `train/encoder_trainable_params` to verify the transition. The configured `lr_encoder` can stay nonzero throughout. Decoder settings use `freeze_decoder` and `trainable_decoder_blocks`. Check `train/decoder_frozen` and `train/decoder_trainable_params` for the decoder only. These exclude the prediction heads.
 
 When training starts, the framework tags the run with the device the trainer selected, including automatic selection. Apple MPS uses `metal`, NVIDIA CUDA uses `cuda`, and CPU uses `cpu`. Resuming on a different device replaces the previous device tag and preserves other tags.
 

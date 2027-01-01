@@ -158,6 +158,7 @@ def test_rfdetr_reports_resolved_encoder_settings_and_sampling():
         config = Config(
             name="experiment", framework="rfdetr", task="detect", geometry={}, dataset={},
             model={"model_name": "RFDETRMedium", "encoder_schedule": plan,
+                   "decoder_schedule": {"freeze_decoder": 2, "trainable_decoder_blocks": 1},
                    "model_config": {"freeze_encoder": native, "pretrain_weights": "/private/model.pth",
                                     "model_name": "native", "num_queries": 300},
                    "extra_sampling": {"extra_positive_fraction": .1, "extra_negative_fraction": .1}},
@@ -167,6 +168,7 @@ def test_rfdetr_reports_resolved_encoder_settings_and_sampling():
         assert run.config["freeze_encoder"] == freeze
         assert type(run.config["freeze_encoder"]) is type(freeze)
         assert run.config["trainable_encoder_blocks"] == blocks
+        assert run.config["freeze_decoder"] == 2 and run.config["trainable_decoder_blocks"] == 1
         assert run.config["model_name"] == "experiment"
         assert run.config["rfdetr_variant"] == "RFDETRMedium"
         assert run.config["num_queries"] == 300

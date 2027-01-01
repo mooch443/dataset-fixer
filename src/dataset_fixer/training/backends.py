@@ -232,7 +232,7 @@ def rfdetr_configs(selection, config, prepared, augmentations):
     import rfdetr
     from ..rfdetr_engine import checkpoint_metadata, resolution_overrides
     from rfdetr.datasets import infer_yolo_keypoint_schema
-    from .rf_encoder import encoder_schedule
+    from .rf_encoder import block_schedule
     if selection.weights or selection.resume:
         metadata = checkpoint_metadata(selection.weights or selection.resume)
         variant = getattr(rfdetr, metadata["model_name"])
@@ -290,7 +290,11 @@ def rfdetr_configs(selection, config, prepared, augmentations):
     if selection.resume:
         saved = metadata.get("encoder_schedule") or {
             "freeze_encoder": model_values.get("freeze_encoder", False), "trainable_encoder_blocks": None}
-    schedule = encoder_schedule(model_options, saved)
+    decoder_saved = None
+    if selection.resume:
+        decoder_saved = metadata.get("decoder_schedule") or {"freeze_decoder": False, "trainable_decoder_blocks": None}
+    schedules = [s for part, previous in (("encoder", saved), ("decoder", decoder_saved))
+                 if (s := block_schedule(part, model_options, previous)) is not None]
     if config.resolution is not None and model_options.get("resolution", config.resolution) != config.resolution:
         raise ValueError("Conflicting resolution and backend_options['model']['resolution']")
     if (selection.weights or selection.resume) and "pretrain_weights" in model_options:
@@ -374,15 +378,16 @@ def rfdetr_configs(selection, config, prepared, augmentations):
             and prepared.split_statistics["train"]["images"] * options.get("epochs", fields["epochs"].default) >= 6000
         )
         mc = mc.model_copy(update={"full_step_cuda_graph": enabled})
-    if schedule:
-        if mc.backbone_lora:
+    for schedule in schedules:
+        if schedule.part == "encoder" and mc.backbone_lora:
             raise ValueError("Encoder scheduling is incompatible with backbone_lora")
-        if schedule.delay:
+        if schedule.delay and schedule.delay is not True:
             if model_options.get("full_step_cuda_graph") or mc.cuda_graphs:
-                raise ValueError("Scheduled encoder unfreezing requires CUDA graphs to be disabled")
+                raise ValueError(f"Scheduled {schedule.part} unfreezing requires CUDA graphs to be disabled")
             if getattr(mc, "full_step_cuda_graph", False):
                 mc = mc.model_copy(update={"full_step_cuda_graph": False})
-        options["native_callbacks"] = [schedule, *options.get("native_callbacks", [])]
+    if schedules:
+        options["native_callbacks"] = [*schedules, *options.get("native_callbacks", [])]
     return variant, mc, options
 
 
@@ -462,7 +467,7 @@ def train_rfdetr(result, prepared, augmentations):
     from pytorch_lightning.callbacks import Checkpoint, ModelCheckpoint
     from types import SimpleNamespace
     from rfdetr.utilities.reproducibility import seed_all
-    from .rf_encoder import EncoderSchedule
+    from .rf_encoder import BlockSchedule, decoder_parameters
     seed_all(result.config.seed)
     variant, mc, options = rfdetr_configs(result.selection, result.config, prepared, augmentations)
     native_callbacks = options.pop("native_callbacks", [])
@@ -479,8 +484,8 @@ def train_rfdetr(result, prepared, augmentations):
     result.metadata.update(model_name=variant.__name__, model_config=mc.model_dump(mode="json"), resolution=mc.resolution,
                            training=tc.model_dump(mode="json"))
     for callback in native_callbacks:
-        if isinstance(callback, EncoderSchedule):
-            result.metadata["encoder_schedule"] = callback.plan
+        if isinstance(callback, BlockSchedule):
+            result.metadata[callback.state_key] = callback.plan
     # Download through the native resolver without allocating an inference model.
     RFDETR.maybe_download_pretrain_weights(SimpleNamespace(model_config=mc))
     transfer = result.selection.transfer_small_to_medium
@@ -617,6 +622,9 @@ def train_rfdetr(result, prepared, augmentations):
                 encoder = backbone[0].encoder
                 count = sum(p.numel() for p in encoder.parameters() if p.requires_grad)
                 metrics.update({"train/encoder_trainable_params": count, "train/encoder_frozen": int(count == 0)})
+            if hasattr(getattr(trainer.lightning_module.model, "transformer", None), "decoder"):
+                count = sum(p.numel() for p in decoder_parameters(trainer.lightning_module.model) if p.requires_grad)
+                metrics.update({"train/decoder_trainable_params": count, "train/decoder_frozen": int(count == 0)})
             epoch = max(0, trainer.current_epoch - int(final))
             result._capture(trainer, Checkpoints(best, _existing(root / "last.ckpt"), epoch, metric,
                                                ema_score if use_ema else regular_score), metrics, final=final)
