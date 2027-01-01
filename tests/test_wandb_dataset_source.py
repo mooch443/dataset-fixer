@@ -111,6 +111,7 @@ def test_folder_source_basename_is_tagged_without_absolute_path(tmp_path: Path) 
 def test_nnunet_gets_the_same_scalar_imgsz_alias_as_yolo() -> None:
     config = Config(
         name="nnunet-model",
+        model={"extra_sampling": {"extra_positive_fraction": 0.2}},
         framework="nnunetv2",
         task="semantic",
         geometry=Geometry.create(native_tile_size=128, upscale_factor=4),
@@ -134,6 +135,7 @@ def test_nnunet_gets_the_same_scalar_imgsz_alias_as_yolo() -> None:
 
     configure(run, config)
 
+    assert run.config["extra_positive_fraction"] == 0.2
     assert run.config["model_input_size"] == [512, 512]
     assert run.config["imgsz"] == 512
     assert run.config["model_family"] == "nnunet"

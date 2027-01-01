@@ -199,6 +199,7 @@ def _values(config: Config | Mapping[str, Any]) -> tuple[dict[str, Any], list[st
             ),
             **_split_image_values(dataset),
             **dict(config.training),
+            **config.model.get("extra_sampling", {}),
         }
         if config.framework == "rfdetr" and config.model.get("model_config"):
             model = config.model["model_config"]
@@ -208,7 +209,6 @@ def _values(config: Config | Mapping[str, Any]) -> tuple[dict[str, Any], list[st
             for key, value in model.items():
                 if key not in {"pretrain_weights", "model_name"}:
                     values.setdefault(key, value)
-            values.update(config.model.get("extra_sampling", {}))
             values.update(
                 rfdetr_variant=config.model.get("model_name"),
                 freeze_encoder=freeze,

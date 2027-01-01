@@ -320,14 +320,15 @@ def _identity(dataset: Any, kind: Kind, settings: Mapping[str, Any], *, progress
     )
     digest = hashlib.sha256()
     digest.update(source_digest.encode("ascii"))
-    if kind in {Kind.YOLO, Kind.RFDETR} and dataset.task.value == "detect":
-        # The file digest deduplicates paths and omits the label files. Include
-        # logical entries, their split assignment and the actual detector boxes.
-        digest.update(json.dumps(dataset.classes, sort_keys=True).encode())
-        for sample in dataset._samples:
-            entry = (sample.split, sample.relative_path.as_posix(),
-                     [(box.class_id, box.bbox) for box in sample.annotations])
-            digest.update(json.dumps(entry, separators=(",", ":")).encode())
+    # File fingerprints deduplicate paths and omit text labels. Include the
+    # actual training projection, including repeats and image/mask assignments.
+    schema = {k: v for k, v in vars(dataset._metadata).items() if k != "extra"}
+    digest.update(json.dumps(to_jsonable((dataset.task.value, schema)), sort_keys=True).encode())
+    for sample in dataset._samples:
+        labels = (str(dataset._mask_paths[sample.image_path.resolve()]) if dataset.format == "semantic_masks"
+                  else [to_jsonable(vars(a)) for a in sample.annotations])
+        entry = (sample.split, sample.relative_path.as_posix(), str(sample.image_path), labels)
+        digest.update(json.dumps(entry, separators=(",", ":")).encode())
     digest.update(
         json.dumps(
             {"kind": kind.value, **to_jsonable(dict(settings))},
@@ -703,6 +704,7 @@ def _prepare_yolo_vectors(
             {
                 **_yolo_split_entries(dataset.splits),
                 "names": {int(key): value for key, value in dataset.classes.items()},
+                **({"radii": dataset._metadata.radii} if dataset._metadata.radii else {}),
                 **({"kpt_shape": list(dataset._metadata.kpt_shape)} if dataset._metadata.kpt_shape else {}),
                 **({"flip_idx": dataset._metadata.flip_idx} if dataset._metadata.flip_idx else {}),
                 **({"kpt_names": dataset._metadata.kpt_names} if dataset._metadata.kpt_names else {}),

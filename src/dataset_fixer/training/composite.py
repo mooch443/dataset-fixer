@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See ADDITIONAL-TERMS.txt for the terms under section 7.
 
-"""Training-only target tracking and scale-preserving negative composites for native RF-DETR detection."""
+"""Training-only target tracking and scale-preserving negative composites for native RF-DETR training."""
 from __future__ import annotations
 
 import math
@@ -70,7 +70,7 @@ def _contains(bounds, animals):
                for x, y, r, b in animals)
 
 
-def _paste(image, box, patch, source_wh, boxes, animals=()):
+def _paste(image, box, patch, source_wh, boxes, animals=(), *, geometry=False):
     """Match local appearance without covering labels or shrinking the target."""
     import numpy as np
     from PIL import Image
@@ -131,8 +131,30 @@ def _paste(image, box, patch, source_wh, boxes, animals=()):
         alpha = (1 + np.cos(np.pi * np.minimum(radius, 1))) * 127.5
         result = image.copy()
         result.paste(tile, (u, v), Image.fromarray(alpha.astype("uint8")))
-        return result, [u + x1, v + y1, u + x2, v + y2], mapped
+        placed = result, [u + x1, v + y1, u + x2, v + y2], mapped
+        return (*placed, (bounds, u, v, pw, ph)) if geometry else placed
     return None
+
+
+def _paste_annotations(combined, target, placement):
+    """Apply the exact image crop, resize and translation to instance targets."""
+    import torch
+
+    (left, top, right, bottom), x, y, w, h = placement
+    if "keypoints" in target:
+        points = target["keypoints"].clone()
+        xy = points[..., :2]
+        xy.sub_(xy.new_tensor([left, top])).mul_(xy.new_tensor([w / (right-left), h / (bottom-top)]))
+        inside = ((xy >= 0) & (xy < xy.new_tensor([w, h]))).all(-1)
+        xy.add_(xy.new_tensor([x, y]))
+        points[~inside | (points[..., 2] == 0)] = 0
+        combined["keypoints"] = torch.cat((combined["keypoints"], points))
+    if "masks" in target:
+        masks = target["masks"][:, top:bottom, left:right]
+        canvas = combined["masks"].new_zeros((len(masks), *combined["masks"].shape[1:]))
+        resized = torch.nn.functional.interpolate(masks[:, None].float(), (h, w), mode="nearest-exact")
+        canvas[:, y:y+h, x:x+w] = resized[:, 0]
+        combined["masks"] = torch.cat((combined["masks"], canvas))
 
 
 class TrackedTransform:
@@ -166,15 +188,16 @@ class TrackedTransform:
             for index in random.sample(self.backgrounds, min(12, len(self.backgrounds))):
                 base, labels = self.raw[index]
                 placed = _paste(base, box, image, spec.source_wh, labels["boxes"].tolist(),
-                                target["boxes"].tolist())
+                                target["boxes"].tolist(), geometry=True)
                 if placed:
-                    image, box, mapped = placed
+                    image, box, mapped, placement = placed
                     combined = dict(labels, image_id=target["image_id"])
                     if mapped:
                         extra = labels["boxes"].new_tensor(mapped)
                         combined["boxes"] = torch.cat((labels["boxes"], extra))
                         area = (extra[:, 2:] - extra[:, :2]).prod(dim=1)
                         combined["area"] = torch.cat((labels["area"], area))
+                        _paste_annotations(combined, target, placement)
                         for key in ("labels", "iscrowd"):
                             combined[key] = torch.cat((labels[key], target[key]))
                     target = combined
@@ -196,6 +219,17 @@ class TrackedTransform:
             area = (box[2] - box[0]) * (box[3] - box[1])
             for key, value in zip(fields, (box, -1, area, 0)):
                 marked[key] = torch.cat((target[key], target[key].new_tensor([value])))
+
+            # Keep all per-instance tensors aligned until the marker is removed.
+            for key in ("keypoints", "masks"):
+                if key in target:
+                    values = target[key]
+                    dummy = values.new_zeros((1, *values.shape[1:]))
+                    if key == "masks":
+                        x, y, r, b = box
+                        dummy[0, int(y):math.ceil(b), int(x):math.ceil(r)] = True
+                    marked[key] = torch.cat((values, dummy))
+                    fields += (key,)
 
         for _ in range(32):
             trial = {k: v.clone() if torch.is_tensor(v) else v for k, v in marked.items()}

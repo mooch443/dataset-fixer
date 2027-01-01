@@ -123,17 +123,68 @@ class _Pixels(TorchDataset):
         return tensor, self.labels[sample.identity_id], source_id
 
 
+def identity_extras(dataset, config, *, protocol=None):
+    """Both pools require known identities. An impostor still needs its true class."""
+    from ..training.extras import _sources
+    from ..io import _image_size
+    from ..utils import sha256_file
+    from .data import SampleIndex
+
+    index = index_of(dataset)
+    known = set(index.where(split="train").frame.identity_id.dropna())
+    # The protocol's training view excludes test and reserved identities.
+    full = index_of(protocol.data).frame if protocol is not None else index.frame
+    excluded = (full.split != "train") | ~full.identity_id.isin(known)
+    held = {sha256_file(Path(path)) for path in full.loc[excluded, "path"].unique()}
+    shares = (config.extra_positive_fraction, config.extra_negative_fraction)
+    rows = []
+    for group, image, label, metadata in _sources(config):
+        if metadata or label is None or (identity := label.read_text().strip()) not in known:
+            raise ValueError("ID extras require a label file containing one known training identity")
+        if sha256_file(image) in held:
+            raise ValueError(f"Extra sample duplicates a held-out image: {image}")
+        width, height = _image_size(image)
+        rows.extend([dict(path=str(image), width=width, height=height, identity_id=identity,
+                          extra_pool=group or "positive", split="train")] * config.extra_repeats)
+    if not rows:
+        raise ValueError("extra_samples contains no images")
+    frame = pd.DataFrame(rows)
+    if shares != (None, None):
+        for kind, share in zip(("positive", "negative"), shares):
+            if share and not frame.extra_pool.eq(kind).any():
+                raise ValueError(f"No {kind} extra samples for requested fraction")
+            if not share:
+                frame = frame[frame.extra_pool != kind]
+    return SampleIndex(pd.concat([index.frame, frame], ignore_index=True), names=index.names,
+                       sampling=index.sampling, _qualified=True)
+
+
 class _DiverseBatches(Sampler):
     """Spread weighted identity shares, then diversify their clips and tracklets.
 
     Reorder a bounded metadata-only lookahead; never discard or replace a draw.
     Without explicit caps, repeated groups fill batches when diversity runs out.
     """
-    def __init__(self, index, batch_size, seed, *, profile=False):
+    def __init__(self, index, batch_size, seed, *, profile=False, config=None):
         self.index, self.batch_size, self.seed, self.epoch = index, batch_size, seed, 0
         self.profile = torch.profiler.record_function if profile else nullcontext
-        self.weights = torch.as_tensor(index.weights(), dtype=torch.double)
-        self.requested_workload = index.sampling.get("samples_per_epoch") or len(index)
+        self.mix = None
+        original = index
+        if config is not None and config.extra_samples is not None:
+            from ..training.extras import EpochSampler
+            kinds = index.frame.extra_pool
+            original = index.take(np.flatnonzero(kinds.isna()))
+            pools = [np.flatnonzero(kinds == k).tolist() for k in ("positive", "negative")]
+            fractions = (config.extra_positive_fraction, config.extra_negative_fraction)
+            base = index.sampling.get("samples_per_epoch") or len(original)
+            shares = None if fractions == (None, None) else tuple(f or 0 for f in fractions)
+            # Originals are a leading block. Keep their weighted draw, then
+            # diversify the combined stream using the normal ID batch caps.
+            self.mix = EpochSampler((range(-base, 0), *pools), shares, seed, batch_size)
+        self.weights = torch.as_tensor(original.weights(), dtype=torch.double)
+        self.requested_workload = index.sampling.get("samples_per_epoch") or len(original)
+        if self.mix is not None:
+            self.requested_workload += sum(self.mix.counts[1:])
         self.workload = ((self.requested_workload + batch_size - 1) // batch_size) * batch_size
         self.caps = index.sampling.get("max_per_batch", {})
         self.keys = {}
@@ -155,6 +206,10 @@ class _DiverseBatches(Sampler):
         generator = torch.Generator().manual_seed(self.seed+epoch)
         sampler = WeightedRandomSampler(self.weights, self.workload, replacement=True, generator=generator)
         from itertools import islice
+        if self.mix is not None:
+            self.mix.set_epoch(epoch)
+            originals = iter(sampler)
+            sampler = (next(originals) if i < 0 else i for i in self.mix)
         draws = enumerate(sampler)
         pending = []
         while True:
@@ -221,9 +276,9 @@ def _initialize_worker(worker_id):
 
 
 class _IdentityDataModule(LightningDataModule):
-    def __init__(self, dataset, module, config, augmentations):
+    def __init__(self, dataset, module, config, augmentations, *, prepared=None):
         super().__init__()
-        index = index_of(dataset)
+        index = prepared if prepared is not None else index_of(dataset)
         labels = {label: i for i, label in enumerate(module.identity["identities"])}
         train = index.where(split="train")
         train = train.take(np.flatnonzero(train.frame.identity_id.notna()))
@@ -270,7 +325,7 @@ class _IdentityDataModule(LightningDataModule):
         self.val_data = _Pixels(validation, module.identity["preprocessing"], labels, source_ids=source_ids["val"], profile=profile)
         self._cycle_validation(0)
         self.config = config
-        self.batch_sampler = _DiverseBatches(train, config.batch_size or 64, config.seed, profile=profile)
+        self.batch_sampler = _DiverseBatches(train, config.batch_size or 64, config.seed, profile=profile, config=config)
         if self.batch_sampler.workload != self.batch_sampler.requested_workload:
             print(f"⚠ ID epoch workload rounded from {self.batch_sampler.requested_workload:,} "
                   f"to {self.batch_sampler.workload:,} samples for batch size {self.batch_sampler.batch_size}. "
@@ -468,7 +523,7 @@ def train_identity(result, prepared, augmentations):
     unknown = set(config.backend_options)-allowed
     if unknown:
         raise ValueError(f"Unsupported ID backend options: {sorted(unknown)}; Lightning options belong under trainer")
-    index = index_of(result.dataset)
+    index = prepared if prepared is not None else index_of(result.dataset)
     labels = sorted(index.frame.loc[(index.frame.split == "train") & index.frame.identity_id.notna(), "identity_id"].unique())
     saved_meta = {"validation_sampling": "fixed", **selection.metadata.get("identity", {})}
     options = dict(config.backend_options)
@@ -511,7 +566,7 @@ def train_identity(result, prepared, augmentations):
         print(f"Augmentation grid ready ({time.monotonic() - started:.1f}s)", flush=True)
     started = time.monotonic()
     print("Preparing ID sampling and validation subset", flush=True)
-    data = _IdentityDataModule(result.dataset, module, config, serialized)
+    data = _IdentityDataModule(result.dataset, module, config, serialized, prepared=prepared)
     result.metadata["training"].update(validation_samples=len(data.val_data), validation_total=data.validation_total,
         validation_sampling=data.validation_sampling,
         requested_samples_per_epoch=data.batch_sampler.requested_workload,

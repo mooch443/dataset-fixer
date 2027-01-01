@@ -26,6 +26,10 @@ from .augmentations import validate_augmentations
 def _annotations(target, width, height):
     from ..models import Annotation
     rows = []
+    if "locations" in target:
+        return [Annotation(int(label), point=(float(x) * width, float(y) * height), radius=float(radius))
+                for label, (x, y), radius in zip(target["labels"], target["locations"],
+                                                 np.asarray(target["radii"]).reshape(-1))]
     boxes = np.asarray(target.get("boxes", []))
     labels = np.asarray(target.get("labels", []))
     points = np.asarray(target.get("keypoints", []))
@@ -235,7 +239,7 @@ def _native_samples(result, prepared, augmentations, source_lookup, selected):
         native_options = _yolo_options(config, augmentations)
         for name in ("native_callbacks", "trainer"):
             native_options.pop(name, None)
-        task = "semantic" if selection.task == "semantic_segment" else selection.task
+        task = {"semantic_segment": "semantic", "polo": "locate"}.get(selection.task, selection.task)
         hyp = get_cfg(overrides={**native_options, "task": task})
         native = build_yolo_dataset(hyp, str(prepared.location / "train" / "images"),
                                     batch=hyp.batch if isinstance(hyp.batch, int) and hyp.batch > 0 else 1,
@@ -245,6 +249,8 @@ def _native_samples(result, prepared, augmentations, source_lookup, selected):
             pixels = item["img"].numpy().transpose(1, 2, 0)
             target = {"boxes": item.get("bboxes", []), "labels": np.asarray(item.get("cls", [])).reshape(-1),
                       "keypoints": item.get("keypoints", [])}
+            if task == "locate":
+                target.update(locations=item["locations"], radii=item["radii"])
             if task == "segment":
                 masks = np.asarray(item["masks"])
                 target["masks"] = np.stack([masks[0] == j + 1 for j in range(len(target["labels"]))]) if hyp.overlap_mask and len(target["labels"]) else masks

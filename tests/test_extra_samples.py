@@ -375,3 +375,146 @@ def test_invalid_positive_index(prepare, tmp_path, index):
     label.write_text("0 .25 .5 .1 .1\n")
     with pytest.raises(ValueError, match="target_index"):
         prepare([dict(image=image, label=label, target_index=index)])
+
+
+@pytest.mark.parametrize("family,task", [
+    (df.ModelTypes.YOLO, "pose"), (df.ModelTypes.RFDETR, "pose"),
+    (df.ModelTypes.YOLO, "segment"), (df.ModelTypes.RFDETR, "segment"),
+    (df.ModelTypes.YOLO, "polo"), (df.ModelTypes.YOLO, "semantic_segment"),
+])
+def test_task_extras(tmp_path, monkeypatch, family, task):
+    from conftest import make_yolo_dataset
+    monkeypatch.setattr("dataset_fixer.convert.cache_root", lambda: tmp_path / "cache")
+    row, metadata = {
+        "pose": ("0 .5 .5 .6 .6 .4 .4 2 .6 .6 1", {"kpt_shape": [2, 3], "flip_idx": [0, 1]}),
+        "polo": ("0 15 .4 .4", {"radii": {0: 15}}),
+    }.get(task, ("0 .4 .4 .8 .4 .8 .8 .4 .8", {}))
+    source = "segment" if task == "semantic_segment" else task
+    root = make_yolo_dataset(tmp_path / "base", task=source, names=["fish"], train_rows=[row, row],
+                             val_rows=[row], extra=metadata)
+    data = df.Dataset.open(root, task=source, progress=False)
+    images = [tmp_path / f"{name}.png" for name in ("pos", "neg")]
+    for image, color in zip(images, ("blue", "pink")):
+        Image.new("RGB", (160, 120), color).save(image)
+    label = tmp_path / "pos.txt"
+    label.write_text(row)
+    if task == "semantic_segment":
+        data = data.export(destination=tmp_path / "semantic", format="semantic_masks", visualize=False)
+        label = tmp_path / "mask.png"
+        Image.new("L", (160, 120), 255).save(label)
+    cfg = df.TrainingConfig(extra_samples=[(images[0], label), (images[1], None)],
+                            extra_positive_fraction=.25, extra_negative_fraction=.25)
+    result = SimpleNamespace(selection=SimpleNamespace(family=family, task=task), dataset=data,
+                             output_dir=tmp_path / "run", auxiliary_files={}, config=cfg)
+    prepared = prepare_data(result)
+    root = prepared.location / "train/images"
+    names = [p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()]
+    sampler = result._extra_mix.sampler(names, 2)
+    if task == "polo":
+        import yaml
+        assert yaml.safe_load(prepared.data_yaml.read_text())["radii"] == {0: 15}
+    assert sampler.counts == (2, 1, 1)
+    assert len(data._samples) == 3 and prepared.split_statistics["val"]["images"] == 1
+    positive = next(k for k, v in result._extra_mix.names.items() if v == "positive")
+    labels = prepared.location / "train/labels"
+    if task == "semantic_segment":
+        assert Image.open(labels / positive).getextrema() == (1, 1)
+        assert sorted(result._extra_mix.probabilities(names)) == [.25] * 4
+        return
+    from pathlib import Path
+    assert list(map(float, (labels / Path(positive).with_suffix(".txt")).read_text().split())) == list(map(float, row.split()))
+    label.write_text(row.replace(".4", ".35"))
+    assert prepare_data(result).location != prepared.location
+    label.write_text("0 .5 .5 .2 .2")
+    with pytest.raises(ValueError):
+        prepare_data(result)
+
+
+def test_nnunet_mixed_cases(tmp_path, monkeypatch):
+    import os
+    import sys
+    import torch
+    from pathlib import Path
+    from conftest import make_yolo_dataset
+    monkeypatch.setenv("PATH", str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setenv("nnUNet_compile", "false")
+    monkeypatch.setenv("DATASET_FIXER_CACHE", str(tmp_path / "cache"))
+    torch.set_num_threads(1)
+    row = "0 .2 .2 .8 .2 .8 .8 .2 .8"
+    root = make_yolo_dataset(tmp_path / "seg", task="segment", names=["fish"], size=(64, 64),
+                             train_rows=[row], val_rows=[row])
+    data = df.Dataset.open(root, task="segment", progress=False).export(
+        destination=tmp_path / "semantic", format="semantic_masks", visualize=False)
+    images = [tmp_path / name for name in ("positive.png", "negative.png")]
+    for image, color in zip(images, ("blue", "pink")):
+        Image.new("RGB", (64, 64), color).save(image)
+    mask = next(iter(data._mask_paths.values()))
+    observed = []
+
+    def check(trainer):
+        loader = trainer.dataloader_train.data_loader
+        observed.extend(loader.sampling_probabilities)
+        assert trainer.dataloader_val.data_loader.sampling_probabilities is None
+
+    cfg = df.TrainingConfig(output_dir=tmp_path / "native-run", epochs=1, resolution=64,
+                            batch_size=1, workers=0, device="cpu", augmentation_samples=0,
+                            extra_samples=[(images[0], mask), (images[1], None)],
+                            extra_positive_fraction=.15, extra_negative_fraction=.25,
+                            backend_options={"num_iterations_per_epoch": 1, "num_val_iterations_per_epoch": 1,
+                                             "native_callbacks": {"on_train_start": [check]}})
+    result = df.train(data, type=df.ModelTypes.NNUNET, config=cfg, wandb=False)
+    assert sorted(observed) == pytest.approx([.15, .25, .6])
+    assert result.best_weights.is_file()
+
+
+@pytest.mark.parametrize("task", ["pose", "segment"])
+def test_tracked_instances(tmp_path, monkeypatch, task):
+    from conftest import make_yolo_dataset
+    from dataset_fixer.training.backends import rfdetr_configs, rfdetr_train_config, rfdetr_data_module
+    from dataset_fixer.training.selection import select
+    monkeypatch.setattr("dataset_fixer.convert.cache_root", lambda: tmp_path / "cache")
+    pose = task == "pose"
+    row = "0 .25 .25 .25 .25 .25 .25 2 0 0 0" if pose else "0 .125 .125 .375 .125 .375 .375 .125 .375"
+    root = make_yolo_dataset(tmp_path / "base", task=task, names=["fish"], size=(160, 128),
+                             train_rows=[row], val_rows=[row],
+                             extra={"kpt_shape": [2, 3], "flip_idx": [0, 1]} if pose else {})
+    dataset = df.Dataset.open(root, task=task, progress=False)
+    label = tmp_path / "extra.txt"
+    label.write_text(row)
+    region = dict(label=label, xyxy=[10, 10, 22, 22])
+    specs = [dict(label=label, target_index=0), region,
+             dict(region, source_wh=[160, 128], crop_xyxy=[0, 0, 32, 32])]
+    for i, spec in enumerate(specs):
+        spec["image"] = tmp_path / f"patch-{i}.png"
+        Image.new("RGB", (32, 32), (180, 130, 110+i)).save(spec["image"])
+    config = df.TrainingConfig(extra_samples=specs, resolution=288, batch_size=2, workers=0,
+                               device="cpu", output_dir=tmp_path / "run",
+                               backend_options=dict(model={"pretrain_weights": None}, multi_scale="off", scale_jitter=False))
+    selection = select(dataset, type=df.ModelTypes.RFDETR, s="preview" if pose else "n", config=config)
+    result = SimpleNamespace(selection=selection, config=config, dataset=dataset, auxiliary_files={})
+    prepared = prepare_data(result)
+    from dataclasses import replace
+    import rfdetr
+    if "uint8_transfer" in rfdetr.config.TrainConfig.model_fields:
+        assert rfdetr_configs(selection, replace(config, device="cuda:0"), prepared, {})[2]["uint8_transfer"]
+    variant, mc, opts = rfdetr_configs(selection, config, prepared, {"HorizontalFlip": {"p": 1.}})
+    tc = rfdetr_train_config(variant, dataset_dir=str(prepared.location), dataset_file="yolo", **opts)
+    data = rfdetr_data_module(mc, tc, result._hard_targets)
+    data.setup("fit")
+    train = data._dataset_train
+    for key, spec in train._transforms.targets.items():
+        _, target = train[train.ids.index(key)]
+        n = 2 if spec.source_wh else 1
+        assert target["labels"].tolist() == [0] * n
+        assert len(target["boxes"]) == n
+        if pose:
+            import torch
+            assert len(target["keypoints"]) == n
+            torch.testing.assert_close(target["keypoints"][:, 0, :2], target["boxes"][:, :2], atol=.005, rtol=0)
+            assert not target["keypoints"][:, 1].any()
+        else:
+            assert len(target["masks"]) == n
+            for mask, box in zip(target["masks"], target["boxes"]):
+                y, x = mask.nonzero(as_tuple=True)
+                assert float(x.float().mean()/mask.shape[1]) == pytest.approx(float(box[0]), abs=.04)
+                assert float(y.float().mean()/mask.shape[0]) == pytest.approx(float(box[1]), abs=.04)

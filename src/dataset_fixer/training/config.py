@@ -40,24 +40,29 @@ class TrainingConfig(Printable):
         seed: Reproducibility seed.
         output_dir: New run directory; defaults to a unique local cache folder.
         backend_options: Native options, callbacks, and custom trainer settings.
-        extra_samples: Optional training-only detection pairs for YOLO or RF-DETR.
-            Supply a list of (image, YOLO label) paths, a JSON file with pairs
+        extra_samples: Optional training-only image and label pairs for any task.
+            Supply a list of (image, label) paths, a JSON file with pairs
             relative to its directory, a root containing images/ and labels/,
             or a mapping of images and labels directories. To separate pools,
             map positive and negative to individual sources. Use an empty label
             file or an explicit null label for a verified background image.
-            For RF-DETR detection with CPU augmentation, add target_index
+            Use task-matched YOLO rows for boxes, polygons, pose or points.
+            For semantic mask datasets use binary PNGs or null backgrounds.
+            For identification both pools need text files with the true
+            training identity. Mark difficult impostors as negative.
+            For RF-DETR with CPU augmentation, add target_index
             to a labeled record to retain that zero-based YOLO annotation
             during augmentation. Alternatively supply image, label and xyxy
             (background target pixels). Label all real objects in the image. Add source_wh and crop_xyxy together
             to blend a crop onto a random annotated training image at source scale.
-        extra_repeats: Copies of each extra per training epoch, default one.
+        extra_repeats: Copies per extra in the training pool, default one.
         extra_positive_fraction: Fraction of all epoch draws for extra labeled
             images, e.g. 0.05 for 5%. Setting either fraction switches from
             fixed repeats to sampling. An omitted share then means zero.
         extra_negative_fraction: Fraction for extra backgrounds and tracked
             false positives, including tracked frames containing other animals.
-            Both fractions must sum to less than one.
+            Both fractions must sum to less than one. For nnU-Net these are
+            case probabilities within the native patch budget.
         augmentation_samples: Paired startup preview count; zero disables automatic grids.
     """
     resolution: int | None = None

@@ -30,21 +30,22 @@ def native_options(config, aliases):
 def prepare_data(result):
     selection, config = result.selection, result.config
     dataset = result.dataset
+    if selection.family == ModelTypes.ID:
+        if config.extra_samples is None:
+            return None
+        from ..id.training import identity_extras
+        return identity_extras(dataset, config, protocol=selection.metadata["protocol"])
     if config.extra_samples is not None:
         from .extras import training_view
-        if selection.family not in {ModelTypes.RFDETR, ModelTypes.YOLO}:
-            raise ValueError("extra_samples requires YOLO or RF-DETR detection")
         dataset, targets, extra_names = training_view(
-            dataset, config, flat=selection.family == ModelTypes.RFDETR)
+            dataset, config, selection, output_dir=getattr(result, "output_dir", None))
         if extra_names and (config.extra_positive_fraction is not None or config.extra_negative_fraction is not None):
             from .extras import EpochMix
             result._extra_mix = EpochMix(extra_names, config)
         if targets:
             if selection.family != ModelTypes.RFDETR or config.backend_options.get("augmentation_backend", "cpu") != "cpu":
-                raise ValueError("Tracked hard samples require RF-DETR detection with CPU augmentations")
+                raise ValueError("Tracked hard samples require RF-DETR with CPU augmentations")
             result._hard_targets = (targets, set(extra_names))
-    if selection.family == ModelTypes.ID:
-        return None  # Identity samples already have lazy source references.
     kind = Kind.YOLO_SEM if selection.task == "semantic_segment" else Kind.YOLO
     if selection.family == ModelTypes.RFDETR:
         kind = Kind.RFDETR
@@ -59,7 +60,8 @@ def prepare_data(result):
             options["input_size"] = config.resolution
     if kind in {Kind.NNUNET, Kind.YOLO_SEM} and dataset.format != "semantic_masks":
         dataset = dataset.export(destination=result.output_dir / "semantic-data", format="semantic_masks", visualize=False)
-        result.dataset = dataset
+        if config.extra_samples is None:
+            result.dataset = dataset
     prepared = prepare(dataset, kind, **options)
     result.prepared = prepared
     if prepared.data_yaml:
@@ -140,10 +142,10 @@ def train_yolo(result, prepared, augmentations):
     options = _yolo_options(config, augmentations)
     callbacks = options.pop("native_callbacks", {})
     trainer_class = options.pop("trainer", None)
+    native = YOLO(str(selection.resume or selection.weights or selection.name))
     if mix := getattr(result, "_extra_mix", None):
         from .extras import mixed_yolo_trainer
-        trainer_class = mixed_yolo_trainer(trainer_class, mix)
-    native = YOLO(str(selection.resume or selection.weights or selection.name))
+        trainer_class = mixed_yolo_trainer(trainer_class or native.task_map[native.task]["trainer"], mix)
     from ..model import _normalize_prediction_task
     if _normalize_prediction_task(native.task) != selection.task:
         raise ValueError(f"Installed Ultralytics resolved task {native.task!r}, incompatible with {selection.task!r}")
@@ -352,7 +354,7 @@ def rfdetr_configs(selection, config, prepared, augmentations):
         raise ValueError("Aspect-preserving resize_mode requires RGB images")
     # Native 1.14 defers normalization until after transfer for byte-valued
     # images. Float augmentations and mixed batches use its normal fallback.
-    if ("uint8_transfer" in fields and selection.task == "detect" and not selection.resume
+    if ("uint8_transfer" in fields and not selection.resume
             and str(mc.device).split(":")[0] == "cuda"):
         options.setdefault("uint8_transfer", True)
     # A cold capture took several minutes on an A100. Reserve automatic capture
@@ -479,12 +481,6 @@ def train_rfdetr(result, prepared, augmentations):
     for callback in native_callbacks:
         if isinstance(callback, EncoderSchedule):
             result.metadata["encoder_schedule"] = callback.plan
-    result.metadata["extra_sampling"] = {
-        "extra_samples_enabled": result.config.extra_samples is not None,
-        "extra_repeats": result.config.extra_repeats,
-        "extra_positive_fraction": result.config.extra_positive_fraction,
-        "extra_negative_fraction": result.config.extra_negative_fraction,
-    }
     # Download through the native resolver without allocating an inference model.
     RFDETR.maybe_download_pretrain_weights(SimpleNamespace(model_config=mc))
     transfer = result.selection.transfer_small_to_medium
@@ -517,6 +513,8 @@ def train_rfdetr(result, prepared, augmentations):
         for callback in required_callbacks:
             if callback not in trainer.callbacks:
                 trainer.callbacks.append(callback)
+    metric = {"pose": "val/keypoint_map_50_95", "segment": "val/segm_mAP_50_95", "detect": "val/mAP_50_95"}[result.selection.task]
+
     class Publish(Checkpoint):
         saved_step = 0
 
@@ -524,7 +522,7 @@ def train_rfdetr(result, prepared, augmentations):
             # Lightning invokes this before teardown for Ctrl+C and SIGTERM.
             # Do not enter a distributed checkpoint barrier during shutdown.
             if (not isinstance(exception, (KeyboardInterrupt, SystemExit)) or trainer.world_size != 1
-                    or trainer.global_step <= self.saved_step or result.selection.task != "detect"
+                    or trainer.global_step <= self.saved_step
                     or result.checkpoint_provider is not None):
                 return
             import tempfile
@@ -536,7 +534,7 @@ def train_rfdetr(result, prepared, augmentations):
                     trainer.save_checkpoint(str(path))
                     result.resumable_checkpoint = result._snapshot(path)
                     result.checkpoints = replace(result.checkpoints, latest=result.resumable_checkpoint,
-                                                 epoch=trainer.current_epoch, metric="val/mAP_50_95")
+                                                 epoch=trainer.current_epoch, metric=metric)
             except Exception as error:
                 warnings.warn(f"Interrupted checkpoint failed. Keeping the last complete snapshot: {error}")
 
@@ -619,7 +617,6 @@ def train_rfdetr(result, prepared, augmentations):
                 encoder = backbone[0].encoder
                 count = sum(p.numel() for p in encoder.parameters() if p.requires_grad)
                 metrics.update({"train/encoder_trainable_params": count, "train/encoder_frozen": int(count == 0)})
-            metric = {"pose": "val/keypoint_map_50_95", "segment": "val/segm_mAP_50_95", "detect": "val/mAP_50_95"}[result.selection.task]
             epoch = max(0, trainer.current_epoch - int(final))
             result._capture(trainer, Checkpoints(best, _existing(root / "last.ckpt"), epoch, metric,
                                                ema_score if use_ema else regular_score), metrics, final=final)
@@ -683,6 +680,17 @@ def train_nnunet(result, prepared, augmentations, *, preview=None):
         if previous_dataset["labels"] != dataset_json["labels"] or previous_dataset["channel_names"] != dataset_json["channel_names"]:
             raise ValueError("nnU-Net class/channel schema differs from the dataset")
     class ManagedTrainer(base):
+        def get_dataloaders(self):
+            train, val = super().get_dataloaders()
+            if mix := getattr(result, "_extra_mix", None):
+                # Native construction warms up the workers. Restart them so no
+                # prefetched patches from the old distribution enter training.
+                loader = train.generator if hasattr(train, "generator") else train.data_loader
+                loader.sampling_probabilities = mix.probabilities(loader.indices)
+                if hasattr(train, "restart"):
+                    train.restart()
+            return train, val
+
         def get_training_transforms(self, *args, **kwargs):
             transforms = super().get_training_transforms(*args, **kwargs)
             return augmentations(transforms) if augmentations is not None else transforms

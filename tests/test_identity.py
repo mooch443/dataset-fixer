@@ -833,3 +833,39 @@ def test_black_border_option_for_png_npz_manifest_and_custom_augmentation(tmp_pa
     assert not stored._samples[0].image_ref.trim_black_borders
     override=Dataset.open(manifest,format='identity_manifest',trim_black_borders=True)
     assert override._samples[0].image_ref.trim_black_borders
+
+
+def test_identity_extra_pools(identity_data, tmp_path, monkeypatch):
+    from dataset_fixer.id.training import identity_extras, _DiverseBatches
+    from dataset_fixer.id.data import index_of
+    pairs = {}
+    for group, name in (("positive", "wolf-a"), ("negative", "wolf-b")):
+        image, label = tmp_path / f"{group}.png", tmp_path / f"{group}.txt"
+        Image.new("RGB", (24, 20), "red" if group == "positive" else "green").save(image)
+        label.write_text(name)
+        pairs[group] = [(image, label)]
+    config = TrainingConfig(extra_samples=pairs, extra_positive_fraction=.25, extra_negative_fraction=.25)
+    index = identity_extras(identity_data, config)
+    train = index.where(split="train")
+    assert len(train) == 12 and len(index_of(identity_data).where(split="train")) == 10
+    batches = _DiverseBatches(train, 4, 12, config=config)
+    rows = [i for batch in batches for i, _, _ in batch]
+    assert len(rows) == 20 and rows.count(10) == rows.count(11) == 5
+    assert train[11].identity_id == "wolf-b"
+    from dataclasses import replace
+    monkeypatch.setenv("DATASET_FIXER_CACHE", str(tmp_path / "cache"))
+    id.register_backbone("mixed-tiny", tiny_model, feature_dim=4,
+                         preprocessing=dict(resolution=16, mean=[0]*3, std=[1]*3))
+    cfg = replace(config, epochs=1, batch_size=4, workers=0, device="cpu", augmentation_samples=0,
+                  output_dir=tmp_path / "run",
+                  backend_options=dict(embedding_dim=8, loss="cross_entropy", pretrained=False,
+                                       trainer=dict(enable_progress_bar=False, enable_model_summary=False)))
+    run = id.train(identity_data, backbone="mixed-tiny", augmentations=[], config=cfg, wandb=False)
+    assert run.metadata["training"]["effective_samples_per_epoch"] == 20
+    assert run.best_weights.is_file()
+    with pytest.raises(ValueError, match="held-out"):
+        id.train(identity_data, backbone="mixed-tiny", wandb=False, config=replace(
+            cfg, output_dir=tmp_path / "leak", extra_samples=[(tmp_path / "test/wolf-a/test-clip/0.png", label)]))
+    label.write_text("unknown")
+    with pytest.raises(ValueError, match="known training identity"):
+        identity_extras(identity_data, config)

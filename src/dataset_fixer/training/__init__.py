@@ -59,6 +59,12 @@ def train(dataset: Dataset | str | Path, *, type: ModelTypes | str | None = None
 def _train(dataset, selection, config, augmentations, checkpointing, wandb, callbacks, session):
     from .backends import ADAPTERS, prepare_data
     result = session._register(dataset, selection, config, checkpointing=checkpointing, wandb=wandb, callbacks=callbacks)
+    result.metadata["extra_sampling"] = {
+        "extra_samples_enabled": config.extra_samples is not None,
+        "extra_repeats": config.extra_repeats,
+        "extra_positive_fraction": config.extra_positive_fraction,
+        "extra_negative_fraction": config.extra_negative_fraction,
+    }
     try:
         prepared = prepare_data(result)
         if selection.family == ModelTypes.ID:
